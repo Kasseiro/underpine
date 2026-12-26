@@ -55,6 +55,13 @@ existing work, copy its folder there.
 - Cite by typing an author, title or key
 - See which references are missing, unused or duplicated
 
+**LaTeX guide**
+- Commands, symbols, packages, `.bib` entries and common errors, explained and
+  searchable without the internet: “bold”, “not equal” and “undefined control
+  sequence” all find their page
+- Insert an example at the cursor, and add the package it needs in one click
+- Errors in the problems list link to the page that explains them
+
 **Customising**
 - Light and dark themes, editor colours, fonts, Vim and Emacs keys, snippets
 - Your own document templates: put a folder in `~/.config/underpine/templates`
@@ -101,6 +108,9 @@ npm run dev        # http://localhost:5173, reloads as you edit
 npm test           # compile tests are skipped without TeX Live
 npm run typecheck
 ```
+
+The LaTeX guide is plain data in `shared/guide`. To add a page, add an object to one
+of its lists; the tests compile every example with only the packages it names.
 
 ## Licence
 

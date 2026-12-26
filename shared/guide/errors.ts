@@ -170,3 +170,6 @@ Text
 \begin{document}
 \end{document}`, code: tex`\usepackage{csquotes}`, place: 'preamble', words: 'biblatex babel polyglossia recommended', see: ['quotation-marks', 'pkg-csquotes'] },
 ] }
+
+/** The page that explains a message from the compiler. */
+export const explain = (message: string) => errors.entries.find(e => e.matches?.test(message))

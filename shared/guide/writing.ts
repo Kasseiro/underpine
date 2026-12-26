@@ -179,21 +179,28 @@ Thank you for your message.
 \closing{Yours sincerely,}
 \end{letter}
 \end{document}`, words: 'mail correspondence cover letter', see: ['document-classes'] },
-  { id: 'cv', title: 'Curriculum vitae', names: tex`moderncv \cventry \cvitem`, place: 'whole file',
-    text: 'The `moderncv` class sets a CV. Styles are `classic`, `casual`, `banking` and `oldstyle`. The six parts of `\\cventry` are the years, the degree or job, the institution, the place, the grade and a description; any may be empty.',
-    code: tex`\documentclass[11pt,a4paper]{moderncv}
-\moderncvstyle{classic}
-\moderncvcolor{green}
-\name{Your}{Name}
-\email{you@example.org}
+  { id: 'cv', title: 'Curriculum vitae', names: tex`tabularx \section*`, place: 'whole file',
+    text: 'A plain CV needs only a table with the years on the left. The `moderncv` class has ready designs, but it also needs icons from `texlive-fonts-extra` on Ubuntu.',
+    code: tex`\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{tabularx}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
 
 \begin{document}
-\makecvtitle
-\section{Education}
-\cventry{2020--2023}{BSc in Physics}{University}{City}{}{Thesis on something.}
-\section{Languages}
-\cvitem{English}{Fluent}
-\end{document}`, words: 'cv resume job application vita', see: ['document-classes', 'letter'] },
+{\LARGE\bfseries Your Name}\par
+you@example.org
+
+\section*{Education}
+\begin{tabularx}{\textwidth}{@{}p{2.5cm}X@{}}
+  2020--2023 & BSc in Physics, University of Somewhere \\
+\end{tabularx}
+
+\section*{Work}
+\begin{tabularx}{\textwidth}{@{}p{2.5cm}X@{}}
+  2023-- & Research assistant, Some Institute \\
+\end{tabularx}
+\end{document}`, words: 'cv resume job application vita moderncv', see: ['document-classes', 'letter'] },
 ] }
 
 export const formatting: Topic = { id: 'formatting', title: 'Text formatting', entries: [
@@ -402,8 +409,8 @@ export const language: Topic = { id: 'language', title: 'Quotes, footnotes and l
   { id: 'block-quote', title: 'Long quotation', names: 'quote quotation', text: '`quote` is for a short passage and `quotation`, which indents paragraphs, for a longer one.', code: tex`\begin{quote}
   A longer passage, set apart from the text around it.
 \end{quote}`, words: 'blockquote citation passage indent', see: ['quote-with-source', 'quotation-marks'] },
-  { id: 'quote-with-source', title: 'Long quotation with its source', names: tex`\blockquote displayquote`, needs: ['csquotes'], text: '`displayquote` takes the source in brackets. `\\blockquote` decides by length whether to set the text apart.', code: tex`\begin{displayquote}[Knuth, 1984]
-  Programs are meant to be read by humans.
+  { id: 'quote-with-source', title: 'Long quotation with its source', names: tex`\blockquote displayquote`, needs: ['csquotes'], text: '`displayquote` takes the source in brackets. `\\blockquote` decides by length whether to set the text apart.', code: tex`\begin{displayquote}[Author, 2020, p.~12]
+  A passage quoted word for word.
 \end{displayquote}`, words: 'attribution blockquote citation', see: ['block-quote', 'cite-basic'] },
   { id: 'epigraph', title: 'A saying at the start of a chapter', names: tex`\epigraph`, needs: ['epigraph'], text: 'Prints a short quotation on the right, with a line and its source.', code: tex`\epigraph{Simplicity is a great virtue.}{E.\,W.\ Dijkstra}`, words: 'motto opening quote', see: ['block-quote'] },
   { id: 'poem', title: 'Verse', names: 'verse', text: 'End lines with `\\\\` and stanzas with an empty line.', code: tex`\begin{verse}
@@ -438,5 +445,5 @@ export const language: Topic = { id: 'language', title: 'Quotes, footnotes and l
   { id: 'babel-names', title: 'Change words such as “Figure”', names: tex`\figurename \contentsname \addto`, place: 'preamble', needs: ['babel'], text: 'With `babel`, change the names inside `\\addto\\captionsenglish`, or they are set back at the start of the document. Without it, plain `\\renewcommand` is enough.', code: tex`\addto\captionsenglish{%
   \renewcommand{\figurename}{Fig.}%
   \renewcommand{\contentsname}{Table of Contents}}`, words: 'rename label contents bibliography title table', see: ['babel', 'caption-style'] },
-  { id: 'date-format', title: 'Dates', names: tex`\today \DTMdate`, needs: ['datetime2'], text: '`\\today` prints the day of compiling in the document’s language. With `datetime2`, dates typed as year-month-day are printed in one style.', code: tex`Compiled on \today, written on \DTMdate{2025-03-14}.`, words: 'day month year time calendar', see: ['title-block'] },
+  { id: 'date-format', title: 'Dates', names: tex`\today \DTMdate`, needs: ['datetime2'], text: '`\\today` prints the day of compiling in the document’s language. The `datetime2` package prints it and any other date in one style, year-month-day unless you choose another.', code: tex`Compiled on \today, written on \DTMdate{2025-03-14}.`, words: 'day month year time calendar', see: ['title-block'] },
 ] }

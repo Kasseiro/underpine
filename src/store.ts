@@ -155,6 +155,10 @@ export class ProjectStore extends Observable {
   /** Set to move the cursor; the number makes repeated jumps to one place count. */
   jump: { path: string; line: number; n: number } | null = null
   highlight: { box: PdfBox; n: number } | null = null
+  /** Puts what `make` returns at the cursor of the file in view, or nothing if that is null. Set by the editor. */
+  insertAtCursor: ((make: (text: string, at: number) => string | null) => boolean) | null = null
+  /** Set to open a page of the LaTeX guide. */
+  guidePage: { id: string; n: number } | null = null
   /** Renames so far, for whoever keeps something per path. */
   moves: { from: string; to: string }[] = []
   /** Kept apart from the store so that moving the cursor does not redraw everything. */
@@ -170,7 +174,7 @@ export class ProjectStore extends Observable {
   private count = 0
   private analysis = new Analysis()
   private edits = 0
-  private cache: { edits: number; library?: Library; outline?: Heading[] } = { edits: -1 }
+  private cache: { edits: number; library?: Library; outline?: Heading[]; packageSources?: string } = { edits: -1 }
 
   constructor(name: string) {
     super()
@@ -247,6 +251,8 @@ export class ProjectStore extends Observable {
     if (line) this.jump = { path, line, n: ++this.count }
     this.changed()
   }
+
+  showGuide(id: string) { this.guidePage = { id, n: ++this.count }; this.changed() }
 
   edit(path: string, content: string) {
     const s = this.sources.get(path)
@@ -414,6 +420,10 @@ export class ProjectStore extends Observable {
     } catch (e) { report(e) }
   }
 
+  /** Changes only when a file that can load packages does: the text before \begin{document}, or a style. */
+  get packageSources(): string {
+    return (this.derived.packageSources ??= [this.config.mainFile, ...[...this.sources].filter(([p]) => /\.(tex|ltx|sty|cls)$/i.test(p)).map(([p, s]) => `${p}\0${s.content.split('\\begin{document}', 1)[0]}`)].join('\0'))
+  }
   private texts = () => new Map([...this.sources].map(([p, s]) => [p, s.content]))
   private get derived() {
     if (this.cache.edits !== this.edits) this.cache = { edits: this.edits }

@@ -1,5 +1,5 @@
-import { ArrowLeft, BookMarked, Columns2, Files as FilesIcon, FileText, LocateFixed, PanelRight, Search as SearchIcon, Settings as Gear } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, BookMarked, BookOpenText, Columns2, Files as FilesIcon, FileText, LocateFixed, PanelRight, Search as SearchIcon, Settings as Gear } from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { countWords } from '../shared/latex.ts'
 import { isImageFile, type Status } from '../shared/types.ts'
 import { objectUrl } from './api.ts'
@@ -12,7 +12,10 @@ import { Search } from './Search.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
 import { projectStore, report, useStore } from './store.ts'
 
-type Panel = 'files' | 'search' | 'references'
+// Loaded when first opened, since its text is long. After an update an open tab may find the old file gone.
+const Guide = lazy(() => import('./Guide.tsx').then(m => ({ default: m.Guide }), () => ({ default: () => <p className="note pad">The guide could not be loaded. Reload the page to try again.</p> })))
+
+type Panel = 'files' | 'search' | 'references' | 'guide'
 type Layout = 'both' | 'source' | 'pdf'
 const remembered = (key: string, fallback: number) => Number(localStorage.getItem(key)) || fallback
 
@@ -44,6 +47,7 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
   const main = useRef<HTMLDivElement>(null)
 
   useEffect(() => { document.title = `${name} – Underpine`; store.canCompile = status.tools.latexmk; return store.start() }, [store])
+  useEffect(() => { if (store.guidePage) setPanel('guide') }, [store.guidePage])
   useEffect(() => { localStorage.setItem('underpine.side', String(side)); localStorage.setItem('underpine.split', String(split)) }, [side, split])
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
@@ -82,12 +86,13 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
         <div className="inline"><button className="button" onClick={() => void store.resolveConflict(conflict, 'theirs')}>Use the one on disk</button><button className="button primary" onClick={() => void store.resolveConflict(conflict, 'mine')}>Keep mine</button>{conflict !== store.current && <button className="link" onClick={() => store.open(conflict)}>Show my version</button>}</div>
       </div>}
       <div className="body">
-        <nav aria-label="Panels">{tab('files', 'Files and outline', FilesIcon)}{tab('search', 'Search (Ctrl+Shift+F)', SearchIcon)}{tab('references', 'References', BookMarked)}</nav>
+        <nav aria-label="Panels">{tab('files', 'Files and outline', FilesIcon)}{tab('search', 'Search (Ctrl+Shift+F)', SearchIcon)}{tab('references', 'References', BookMarked)}{tab('guide', 'LaTeX guide', BookOpenText)}</nav>
         {panel && <>
-          <aside style={{ width: panel === 'references' ? Math.max(side, 320) : side }}>
+          <aside style={{ width: panel === 'references' || panel === 'guide' ? Math.max(side, 320) : side }}>
             {panel === 'files' && <><Files store={store} /><Outline store={store} /></>}
             {panel === 'search' && <Search store={store} />}
             {panel === 'references' && <References store={store} />}
+            {panel === 'guide' && <Suspense><Guide store={store} /></Suspense>}
           </aside>
           <Divider label="Side panel width" value={side} min={180} max={520} onChange={(x, step) => setSide(old => Math.min(520, Math.max(180, x === null ? old + step * 16 : x - 48)))} />
         </>}

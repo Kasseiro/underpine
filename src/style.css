@@ -168,6 +168,35 @@ dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
 .notice span { flex: 1; }
 .notice.error { color: var(--negative); }
 
+/* LaTeX guide */
+.guide code, .guide pre { font: 12.5px/1.5 "Geist Mono Variable", monospace; }
+.guide .form { padding-bottom: 4px; }
+.guide .scroll { flex: 1; }
+.guide [type=search]::-webkit-search-cancel-button { appearance: none; }
+.guide .row { gap: 1px; padding: 6px 12px; }
+.guide .row code { color: var(--muted); }
+.guide .group:first-child h3 { padding-top: 4px; }
+.topic { height: 32px; padding: 0 8px 0 12px; font-size: 14px; gap: 8px; }
+.topic svg { color: var(--muted); }
+.topic:focus-visible, .back:focus-visible, .glyphs button:focus-visible { outline-offset: -2px; }
+.back { display: flex; align-items: center; gap: 6px; flex: none; height: 32px; margin: 0 0 8px 4px; padding: 0 8px; border-radius: 6px; font-size: 13px; color: var(--muted); }
+.back:hover { background: var(--raised); color: var(--text); }
+.glyph { display: inline-block; min-width: 28px; font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Noto Sans Math", serif; font-size: 18px; line-height: 1; font-weight: 400; }
+.glyphs { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 2px; padding: 0 8px; }
+.glyphs button { height: 36px; border-radius: 6px; font: 18px/1 "Cambria Math", "STIX Two Math", "Latin Modern Math", "Noto Sans Math", serif; white-space: nowrap; overflow: hidden; }
+.glyphs button:hover, .glyphs button[aria-pressed=true] { background: var(--raised); }
+.below { flex: none; max-height: 55%; overflow: auto; border-top: 1px solid var(--border); padding-top: 12px; }
+.guide-page { display: grid; gap: 10px; padding: 0 8px 16px 12px; line-height: 1.5; overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
+.guide-page h3 { font-size: 16px; line-height: 1.3; outline: none; }
+.guide-page h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.guide-page p code { padding: 1px 4px; border-radius: 4px; background: var(--raised); }
+.guide-page pre { margin: 0; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; white-space: pre; overflow-wrap: normal; tab-size: 2; }
+.guide-page .inline { flex-wrap: wrap; }
+.needs { display: grid; gap: 8px; justify-items: start; grid-template-columns: minmax(0, 1fr); padding-top: 10px; border-top: 1px solid var(--border); }
+.needs pre { width: 100%; }
+.see { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--border); }
+.see .link { text-align: left; padding: 2px 0; }
+
 @media (max-width: 760px) {
   .home main { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .create { order: -1; }

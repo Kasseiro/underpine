@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
+import { explain } from '../shared/guide/errors.ts'
 import { entries } from '../shared/guide/index.ts'
-import { explain, nearly, search } from '../shared/guide/search.ts'
+import { nearly, search } from '../shared/guide/search.ts'
 import { addToPreamble, fitExample, inMaths, loadedPackages, planFor, whyNot } from '../shared/preamble.ts'
 
 const find = (id: string) => entries.find(e => e.id === id)!
@@ -39,7 +40,7 @@ it('finds pages by name, by what they do, by sign and in spite of slips', () => 
   expect([nearly('tabel', 'table'), nearly('tble', 'table'), nearly('table', 'cable'), nearly('table', 'title')]).toEqual([true, true, true, false])
 })
 it('explains messages as the problems list words them', () => {
-  const page = (message: string) => explain(entries, message)?.id
+  const page = (message: string) => explain(message)?.id
   expect(page('Undefined command \\foo')).toBe('error-undefined-command')
   expect(page("Citation 'x' on page 1 undefined.")).toBe('warning-undefined-citation')
   expect(page("Reference `x' on page 1 undefined.")).toBe('warning-undefined-reference')

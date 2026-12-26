@@ -136,9 +136,9 @@ export const tikz: Topic = { id: 'drawing', title: 'Drawings and plots', entries
 \end{circuitikz}`, words: 'electronics resistor capacitor electrical', see: ['tikz-basics'] },
   { id: 'plot-function', group: 'Plots', title: 'Plot a function', names: tex`axis \addplot`, needs: ['pgfplots'], preamble: tex`\pgfplotsset{compat=1.18}`, text: 'Angles are in degrees, so write `deg(x)` in `sin` and `cos`. `compat` keeps the look the same in later versions.', code: tex`\begin{tikzpicture}
   \begin{axis}[xlabel=$x$, ylabel=$y$, domain=0:6.28, samples=100]
-    \addplot {sin(deg(x))};
+    \addplot[thick, blue] {sin(deg(x))};
     \addlegendentry{$\sin x$}
-    \addplot {cos(deg(x))};
+    \addplot[thick, dashed, red] {cos(deg(x))};
     \addlegendentry{$\cos x$}
   \end{axis}
 \end{tikzpicture}`, words: 'graph chart curve axes legend pgfplots', see: ['plot-data', 'plot-bars', 'plot-axis'] },

@@ -80,7 +80,7 @@ export function search(entries: readonly Entry[], query: string): Entry[] {
     if ((k.entry.classes?.[0] === 'beamer' && !/slide|frame|beamer|present/.test(phrase)) || (k.entry.id.startsWith('pkg-') && !k.names.some(n => phrase.includes(n)))) score *= 0.6
     if (typed[0] === '\\' && k.names.includes(typed.slice(1))) score += 100
     if (k.title === phrase) score += 60
-    else if (phrase.length > 3 && ` ${k.titleWords.join(' ')} `.includes(` ${phrase} `)) score += 25
+    else if (phrase.includes(' ') && ` ${k.titleWords.join(' ')} `.includes(` ${phrase} `)) score += 25
     found.push({ entry: k.entry, score, hits })
   }
   // Pages with every word come alone if there are any; otherwise those with most of them.
@@ -88,6 +88,3 @@ export function search(entries: readonly Entry[], query: string): Entry[] {
   if (wanted.length > 1 && most <= wanted.length / 2) return []
   return found.filter(f => f.hits === most).sort((a, b) => b.score - a.score).map(f => f.entry)
 }
-
-/** The page that explains a message from the compiler. */
-export const explain = (errors: readonly Entry[], message: string) => errors.find(e => e.matches?.test(message))

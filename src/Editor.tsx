@@ -1,5 +1,5 @@
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete'
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, foldService, HighlightStyle, indentOnInput, indentUnit, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
 import { stex } from '@codemirror/legacy-modes/mode/stex'
 import { setDiagnostics } from '@codemirror/lint'
@@ -156,7 +156,16 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
   useEffect(() => {
     const v = new EditorView({ parent: host.current! })
     view.current = v
-    return () => { v.destroy(); view.current = null; shown.current = ''; states.current.clear() }
+    store.insertAtCursor = make => {
+      const at = v.state.selection.main.head
+      // Nothing may go into a file that is not in view.
+      const text = shown.current === store.current && v.dom.offsetParent ? make(v.state.doc.toString(), at) : null
+      if (text === null) return false
+      v.dispatch({ changes: { from: at, insert: text }, selection: { anchor: at + text.length }, scrollIntoView: true, annotations: isolateHistory.of('full'), userEvent: 'input.paste' })
+      v.focus()
+      return true
+    }
+    return () => { v.destroy(); view.current = null; store.insertAtCursor = null; shown.current = ''; states.current.clear() }
   }, [])
 
   // Shows the current file, keeping cursor, scroll and undo history per file.
@@ -188,7 +197,7 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
       while (start < doc.length && start < content.length && doc[start] === content[start]) start++
       let end = 0
       while (end < doc.length - start && end < content.length - start && doc[doc.length - 1 - end] === content[content.length - 1 - end]) end++
-      v.dispatch({ changes: { from: start, to: doc.length - end, insert: content.slice(start, content.length - end) }, annotations: fromStore.of(true) })
+      v.dispatch({ changes: { from: start, to: doc.length - end, insert: content.slice(start, content.length - end) }, annotations: [fromStore.of(true), isolateHistory.of('full')] })
     }
   }, [path, content, store.moves])
 

@@ -58,7 +58,7 @@ Text of the chapter.
 
 const beamer = ['beamer']
 export const slides: Topic = { id: 'slides', title: 'Presentations', entries: [
-  { id: 'beamer-start', title: 'A presentation', names: 'beamer', place: 'whole file', text: 'Each `frame` is a slide. `aspectratio=169` makes wide slides; leave it out for 4:3.', code: tex`\documentclass[aspectratio=169]{beamer}
+  { id: 'beamer-start', title: 'Slides: a presentation', names: 'beamer', place: 'whole file', text: 'Each `frame` is a slide. `aspectratio=169` makes wide slides; leave it out for 4:3.', code: tex`\documentclass[aspectratio=169]{beamer}
 \title{Title of the talk}
 \author{Your Name}
 \date{\today}
