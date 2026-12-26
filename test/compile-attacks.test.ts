@@ -46,6 +46,11 @@ it.skipIf(!hasTex || !await sandboxWorks())('keeps documents away from the home 
   writeFileSync(join(dir, 'main.tex'), page('\\directlua{local f = io.open("keep.tex", "w") if f then f:write("theirs") f:close() end}'))
   await compile()
   expect(readFileSync(join(dir, 'keep.tex'), 'utf8')).toBe('mine')
+
+  // Neither can it leave programs behind for the next project that uses Biber.
+  writeFileSync(join(dir, 'main.tex'), page('\\directlua{local f = io.open(os.getenv("PAR_GLOBAL_TMPDIR").."/planted", "w") if f then f:write("x") f:close() end}'))
+  await compile()
+  expect(existsSync(join(process.env.UNDERPINE_CACHE!, 'biber/planted'))).toBe(false)
   server.close()
   await app.close()
 })

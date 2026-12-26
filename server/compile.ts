@@ -147,6 +147,10 @@ export async function compile(root: string, config: ProjectConfig, options: Comp
   await inside(root, config.mainFile)
   if (/[`$"\\%~&;|<>\0-\x1f]/.test(config.mainFile)) throw new HttpError(400, 'The name of the main file has characters that TeX cannot handle. Rename it using letters, digits, spaces, dots, dashes or underscores.')
   if (!await findProgram('latexmk')) throw new HttpError(503, 'latexmk was not found. Install TeX Live to compile.')
+  // Lua in a document can write to any file, at least in the LuaTeX of 2023.
+  if (config.engine === 'lualatex' && !options.trusted && !await sandboxWorks()) {
+    throw new HttpError(400, 'LuaLaTeX lets a document change your files, so it needs the sandbox. Install the bubblewrap package, or trust this project in Settings.')
+  }
   const ticket = supersede(root)
   await stopRunning(root)
   return inTurn(`compile:${root}`, () => compileNow(root, config, options, () => latest.get(root) === ticket))

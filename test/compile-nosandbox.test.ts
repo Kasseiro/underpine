@@ -1,9 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { delimiter, join } from 'node:path'
 import { expect, it } from 'vitest'
-import { buildFolder } from '../server/compile.ts'
 import { biberIsSafe, sandboxWorks } from '../server/sandbox.ts'
 import { hasTex, project } from './compile.helper.ts'
 
@@ -30,12 +29,11 @@ it.skipIf(!hasTex)('still keeps documents in check without a sandbox', { timeout
   expect(asked).toBe(0)
   server.close()
 
-  // Lua may write to the font cache, so that must belong to this project and hold no programs.
+  // Lua could write anywhere, so it does not run at all.
   await call('PUT', `${at}/config`, { mainFile: 'main.tex', engine: 'lualatex' })
-  page('\\directlua{local f = io.open(os.getenv("TEXMFVAR").."/planted", "w") if f then f:write("x") f:close() end local g = io.open(os.getenv("PAR_GLOBAL_TMPDIR").."/planted", "w") if g then g:write("x") g:close() end}')
-  await compile()
-  expect(existsSync(join(process.env.UNDERPINE_CACHE!, 'biber/planted'))).toBe(false)
-  expect(readdirSync(join(process.env.UNDERPINE_CACHE!)).sort()).toEqual(['biber', 'build'])
-  expect(existsSync(join(buildFolder(dir, 'main.tex'), 'texmf-var'))).toBe(true)
+  const mark = join(process.env.UNDERPINE_TEST_HOME!, 'planted')
+  page(`\\directlua{local f = io.open("${mark}", "w") if f then f:write("x") f:close() end}`)
+  expect((await call('POST', `${at}/compile`, { chapter: null })).statusCode).toBe(400)
+  expect(existsSync(mark)).toBe(false)
   await app.close()
 })
