@@ -8,7 +8,7 @@ import { parseBibLog, parseLog } from '../shared/log.ts'
 import { isTextFile, type CompileResult, type FileEntry, type Issue, type PdfBox, type ProjectConfig, type Status } from '../shared/types.ts'
 import { folders, HttpError, inside, inTurn, listFiles, readConfig, replace, windows } from './files.ts'
 import { fastStart, stopTrials, tryPreamble } from './preamble.ts'
-import { biberIsSafe, confined, findProgram, findTeX, limits, sandboxWorks } from './sandbox.ts'
+import { biberIsSafe, confined, findProgram, findTeX, killAll, limits, sandboxWorks } from './sandbox.ts'
 
 const run = promisify(execFile)
 const timeLimit = 5 * 60_000
@@ -71,13 +71,9 @@ async function stopRunning(root: string) {
   const job = running.get(root)
   if (!job) return
   job.stopped = true
-  // latexmk starts other programs, so the whole group has to go.
-  const end = (signal: 'SIGTERM' | 'SIGKILL') => {
-    if (windows) execFile('taskkill', ['/pid', String(job.child.pid), '/t', '/f'], { windowsHide: true }, () => {})
-    else try { process.kill(-job.child.pid!, signal) } catch { /* already finished */ }
-  }
-  end('SIGTERM')
-  const force = setTimeout(end, 2000, 'SIGKILL')
+  // latexmk starts other programs, so they all have to go.
+  killAll(job.child, 'SIGTERM')
+  const force = setTimeout(killAll, 2000, job.child)
   await job.done
   clearTimeout(force)
 }

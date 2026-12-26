@@ -1,6 +1,6 @@
 {
   "name": "underpine",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A local-first LaTeX editor for academic writing",
   "license": "MIT",
   "private": true,

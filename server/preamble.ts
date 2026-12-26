@@ -14,7 +14,7 @@ import { constants, setPriority } from 'node:os'
 import { delimiter, join, resolve, sep } from 'node:path'
 import { comparePdfs } from './comparePdfs.ts'
 import { windows } from './files.ts'
-import { confined, findProgram } from './sandbox.ts'
+import { confined, findProgram, killAll } from './sandbox.ts'
 
 type Stamp = [path: string, stamp: string]
 interface Verdict { key: string; good: boolean; inputs: Stamp[] }
@@ -55,11 +55,19 @@ export function stopTrials() {
 async function tex(root: string, folder: string, signal: AbortSignal, args: string[], env: Record<string, string> = {}): Promise<number | null> {
   // Lowest priority: the reader's own compiles come first.
   const command = await confined([...(windows ? [] : ['nice', '-n', '19']), 'pdflatex', '-interaction=nonstopmode', '-no-shell-escape', ...args], { root, cache: join(folder, '..', 'texmf-var'), writable: [folder] }, env)
+  if (signal.aborted) return -1
   return new Promise(done => {
-    const child = spawn(command.file, command.args, { cwd: root, stdio: 'ignore', env: command.env, signal, timeout: 60_000, killSignal: 'SIGKILL', windowsHide: true })
+    const child = spawn(command.file, command.args, { cwd: root, stdio: 'ignore', env: command.env, detached: !windows, windowsHide: true })
+    const end = () => killAll(child)
+    const timer = setTimeout(end, 60_000)
+    signal.addEventListener('abort', end, { once: true })
     if (windows && child.pid) try { setPriority(child.pid, constants.priority.PRIORITY_LOW) } catch { /* already finished */ }
     child.on('error', () => done(-1))
-    child.on('close', done)
+    child.on('close', code => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', end)
+      done(code)
+    })
   })
 }
 

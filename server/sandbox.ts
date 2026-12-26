@@ -5,8 +5,8 @@
  * programs from inside a document. With bubblewrap (Linux), a document sees the system read-only,
  * an empty home folder, no network, and can write only to its build folder.
  */
-import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { execFile, type ChildProcess } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import { access, constants, mkdir, readdir, realpath } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -78,6 +78,22 @@ const kept = /^(PATH|HOME|USER|LANG|LANGUAGE|LC_\w+|TZ|TEX\w*|BIBINPUTS|BSTINPUT
 export const limits = async () => (await findProgram('prlimit') ? ['prlimit', '--as=2000000000', '--fsize=200000000', '--'] : [])
 
 export interface Command { file: string; args: string[]; env: NodeJS.ProcessEnv }
+/**
+ * Ends a program that was started with `detached`, and all it has started. bwrap starts a second one of
+ * itself, which is the sandbox. While that is not ready it does not notice when the first one goes, and
+ * would wait forever or carry on alone.
+ */
+export function killAll(child: ChildProcess, signal: 'SIGTERM' | 'SIGKILL' = 'SIGKILL') {
+  if (windows) return void execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, () => {})
+  const inner = child.spawnfile === 'bwrap' ? childrenOf(child.pid!) : []
+  for (const [pid, how] of [[-child.pid!, signal], ...inner.map(pid => [pid, 'SIGKILL'])] as [number, NodeJS.Signals][]) {
+    try { process.kill(pid, how) } catch { /* already finished */ }
+  }
+}
+function childrenOf(pid: number): number[] {
+  try { return readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').split(' ').filter(Boolean).map(Number) } catch { return [] }
+}
+
 export interface Access { root: string; cache: string; writable: string[]; readonly?: string[] }
 
 /** Prepares a command for an untrusted project. Everything it may touch has to be listed. */
