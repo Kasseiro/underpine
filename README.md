@@ -10,7 +10,7 @@ folders on disk.
 
 ## Getting started
 
-You need [Node.js](https://nodejs.org) 22.18 or newer, and
+You need [Node.js](https://nodejs.org) 24 or newer, and
 [TeX Live](https://tug.org/texlive/) to make PDFs. On Ubuntu or Debian:
 
 ```sh
