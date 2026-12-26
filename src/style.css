@@ -168,6 +168,11 @@ dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
 .notice span { flex: 1; }
 .notice.error { color: var(--negative); }
 
+.switch { display: flex; flex: none; padding: 2px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+.switch button { padding: 2px 9px; border-radius: 4px; color: var(--muted); }
+.switch button:hover { color: var(--text); }
+.switch button[aria-pressed=true] { background: var(--raised); color: var(--text); }
+
 @media (max-width: 760px) {
   .home main { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .create { order: -1; }

@@ -7,10 +7,10 @@ import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/sea
 import { Annotation, Compartment, EditorSelection, EditorState, Prec, type Extension } from '@codemirror/state'
 import { drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Settings } from '../shared/types.ts'
 import { enterAfterFullWord, expandSnippet, latexCompletions } from './latexCompletion.ts'
-import { settings, useStore, type ProjectStore } from './store.ts'
+import { report, settings, useStore, type ProjectStore } from './store.ts'
 
 const colours = HighlightStyle.define([
   { tag: [t.tagName, t.keyword, t.standard(t.name)], color: 'var(--code-command)' },
@@ -20,6 +20,8 @@ const colours = HighlightStyle.define([
   { tag: [t.bracket, t.brace], color: 'var(--code-bracket)' },
   { tag: t.invalid, color: 'var(--negative)' },
 ])
+
+export const isTeX = (path: string) => /\.(tex|ltx)$/i.test(path)
 
 const levels = ['part', 'chapter', 'section', 'subsection', 'subsubsection']
 const headingLevel = (text: string) => levels.indexOf(/^\s*\\(part|chapter|section|subsection|subsubsection)\b/.exec(text)?.[1] ?? '')
@@ -95,7 +97,9 @@ async function keymapFor(mode: Settings['keymap'], actions: { save: () => void }
   return []
 }
 
-export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) {
+type VisualMode = typeof import('./visual/index.ts')
+
+export function Editor({ store, dark, visual }: { store: ProjectStore; dark: boolean; visual: boolean }) {
   useStore(store)
   const { value: prefs } = useStore(settings)
   const host = useRef<HTMLDivElement>(null)
@@ -104,7 +108,11 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
   const shown = useRef('')
   const jumped = useRef(0)
   const movesSeen = useRef(store.moves.length)
-  const { keys, look } = useRef({ keys: new Compartment(), look: new Compartment() }).current
+  const { keys, look, mode } = useRef({ keys: new Compartment(), look: new Compartment(), mode: new Compartment() }).current
+  const [module, setModule] = useState<VisualMode | false | null>(null)
+  const wantsVisual = visual && isTeX(store.current)
+  /** The visual editor, once it is wanted and loaded. */
+  const shownVisual = wantsVisual && module ? module : null
   const loadedKeys = useRef<Extension>([])
   const path = store.current
   const content = store.content(path)
@@ -112,18 +120,21 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
   const appearance = () => {
     const p = settings.value
     return [
-      p.lineNumbers ? [lineNumbers(), foldGutter(), highlightActiveLineGutter()] : [],
-      p.wrap ? EditorView.lineWrapping : [],
+      p.lineNumbers && !shownVisual ? [lineNumbers(), foldGutter(), highlightActiveLineGutter()] : [],
+      p.wrap || shownVisual ? EditorView.lineWrapping : [],
       p.closeBrackets ? closeBrackets() : [],
       EditorView.contentAttributes.of({ spellcheck: String(p.spellcheck), 'aria-label': 'Source editor' }),
       EditorView.darkTheme.of(dark),
     ]
   }
 
+  const modeExtension = () => shownVisual?.visual(store) ?? []
+
   const newState = (doc: string) => EditorState.create({
     doc,
     extensions: [
       keys.of(loadedKeys.current),
+      mode.of(modeExtension()),
       keymap.of([
         { key: 'Mod-Enter', run: () => { void store.compile(); return true } },
         { key: 'Mod-s', run: () => { void store.compile(); return true } },
@@ -176,7 +187,7 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
       const kept = states.current.get(path)
       shown.current = path
       v.setState(kept?.state ?? newState(content))
-      v.dispatch({ effects: [look.reconfigure(appearance()), keys.reconfigure(loadedKeys.current)] })
+      v.dispatch({ effects: [look.reconfigure(appearance()), keys.reconfigure(loadedKeys.current), ...(kept ? [mode.reconfigure(modeExtension())] : [])] })
       if (kept) requestAnimationFrame(() => { v.scrollDOM.scrollTop = kept.scroll })
       store.cursor.line = v.state.doc.lineAt(v.state.selection.main.head).number
       store.cursor.changed()
@@ -204,6 +215,16 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
     })
   }, [store.jump, path, content])
 
+  useEffect(() => {
+    if (visual && !module) import('./visual/index.ts').then(setModule, e => { report(e); setModule(false) })
+    if (!shown.current) return
+    const v = view.current!
+    // Both views show the same place, although lines have other heights in each.
+    const top = v.scrollDOM.scrollTop > 40 ? v.lineBlockAtHeight(v.scrollDOM.scrollTop).from : null
+    v.dispatch({ effects: [mode.reconfigure(modeExtension()), look.reconfigure(appearance())] })
+    if (top !== null) v.dispatch({ effects: EditorView.scrollIntoView(top, { y: 'start', yMargin: 0 }) })
+  }, [visual, module])
+
   useEffect(() => { view.current?.dispatch({ effects: look.reconfigure(appearance()) }) },
     [prefs.lineNumbers, prefs.wrap, prefs.closeBrackets, prefs.spellcheck, dark])
 
@@ -227,5 +248,8 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
     })))
   }, [store.result, path])
 
-  return <div className="editor" ref={host} hidden={content === undefined} />
+  return <>
+    {shownVisual && content !== undefined && <shownVisual.Toolbar view={view} store={store} />}
+    <div className={shownVisual ? 'editor visual' : 'editor'} ref={host} hidden={content === undefined || (wantsVisual && module === null)} />
+  </>
 }
