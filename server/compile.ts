@@ -274,7 +274,7 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
       : 'The bibliography was left out because this version of Biber can run code from a document. Install the bubblewrap package or Biber 2.24, or trust this project in Settings.' })
   }
   // These engines take EPS for something else and leave the picture out without a word.
-  if (config.engine !== 'xelatex' && files.some(f => /\.eps$/i.test(f.path))) {
+  if (config.engine !== 'xelatex' && !trusted && files.some(f => /\.eps$/i.test(f.path))) {
     for (const eps of new Set((await readLog(base + '.fls')).match(/^INPUT .+\.eps$/gim))) {
       issues.push({ level: 'warning', message: `${basename(eps)} is missing or wrong in the PDF, because LaTeX cannot read EPS. Add it with the button in the Files panel, which makes a PDF of it.` })
     }

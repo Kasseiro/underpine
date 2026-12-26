@@ -18,7 +18,7 @@ export async function asPng(file: File): Promise<File> {
     const canvas = Object.assign(document.createElement('canvas'), { width, height })
     canvas.getContext('2d')?.drawImage(image, 0, 0, width, height)
     const png = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/png'))
-    if (!png) throw new Error(`${file.name} was not added, because it is too large to convert. Save it as PNG, JPEG or PDF first.`)
+    if (!png) throw new Error(`${file.name} was not added, because it could not be converted. Save it as PNG, JPEG or PDF first.`)
     return new File([png], file.name.replace(pictures, '.png'), { type: 'image/png' })
   } finally { URL.revokeObjectURL(url) }
 }

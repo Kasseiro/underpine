@@ -55,7 +55,8 @@ function boxOf(selector: string): Box | null {
   } : null
 }
 
-const withCode = (text: string) => text.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
+/** Shows text between backticks as code. */
+export const withCode = (text: string) => text.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
 
 export function Tour({ step, status }: { step: Step; status: Status }) {
   const dialog = useRef<HTMLDialogElement>(null)

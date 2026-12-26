@@ -1,9 +1,10 @@
 import { ArrowLeft, ChevronRight } from 'lucide-react'
-import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { byId, entries, topicOf, topics, type Entry, type Topic } from '../shared/guide/index.ts'
 import { search } from '../shared/guide/search.ts'
 import { addToPreamble, fitExample, loadedPackages, planFor, whyNot } from '../shared/preamble.ts'
 import { notices, report, useStore, type ProjectStore } from './store.ts'
+import { withCode } from './Tour.tsx'
 
 const pageSize = 60
 /** `trail` holds the pages to go back to, ending with the open one. */
@@ -12,8 +13,6 @@ interface Place { query: string; topic: string; trail: string[] }
 let last: Place = { query: '', topic: '', trail: [] }
 let seen = 0
 
-/** Shows text between backticks as code. */
-const withCode = (text: string): ReactNode[] => text.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
 const listed = (names: string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(names)
 
 /** Lets the arrow keys move between the buttons of a list or a grid. */

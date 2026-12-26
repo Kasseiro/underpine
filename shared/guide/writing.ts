@@ -160,8 +160,7 @@ None of this is printed.
     text: 'LaTeX numbers things with counters such as `page`, `section`, `figure` and `equation`. `\\the` followed by the name prints one. You can set them or make your own.',
     code: tex`\newcounter{remarks}
 \stepcounter{remarks}
-Remark \arabic{remarks} is on page \thepage.
-\setcounter{figure}{0}`, words: 'number count reset roman alph increment', see: ['page-numbers', 'number-within'] },
+Remark \arabic{remarks} is on page \thepage.`, words: 'number count reset roman alph increment', see: ['page-numbers', 'number-within'] },
   { id: 'number-within', title: 'Number figures and equations by section', names: tex`\numberwithin \counterwithin`, place: 'preamble', needs: ['amsmath'],
     text: 'Numbers then look like 2.1 and start again in each section. `\\counterwithin` needs no package; `\\numberwithin` comes from `amsmath`.',
     code: tex`\numberwithin{equation}{section}

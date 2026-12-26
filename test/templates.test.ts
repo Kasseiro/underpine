@@ -17,7 +17,7 @@ it('describes and shows every built-in template', async () => {
   expect(readdirSync(pictures).sort()).toEqual(names.map(n => `${n}.jpg`).sort())
   for (const f of readdirSync(pictures)) expect(statSync(join(pictures, f)).size, f).toBeLessThan(30_000)
 })
-it('defines every reference it cites', () => {
+it('cites every reference it defines', () => {
   for (const name of readdirSync(folders.builtinTemplates)) {
     const bib = join(folders.builtinTemplates, name, 'references.bib')
     if (!statSync(bib, { throwIfNoEntry: false })) continue

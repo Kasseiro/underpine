@@ -67,7 +67,7 @@ export async function confined(command: string[], { root, cache, writable, reado
   const limited = await findProgram('prlimit') ? ['prlimit', '--fsize=1000000000', '--', ...command] : command
   if (!await sandboxWorks()) return { file: limited[0], args: limited.slice(1), env }
   const bind = (kind: string, paths: string[]) => paths.flatMap(p => [kind, p, p])
-  const hidden = [...new Set([homedir(), '/home', '/root', '/tmp', '/var/tmp', '/run', tmpdir()])].filter(existsSync)
+  const hidden = [...new Set([homedir(), '/home', '/root', '/tmp', '/var/tmp', '/run', tmpdir(), folders.config])].filter(existsSync)
   return {
     file: 'bwrap',
     args: [

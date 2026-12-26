@@ -91,6 +91,8 @@ export interface OpenedProject {
   pdfVersion: string | null
   /** Whether documents in this project may start other programs while compiling. */
   trusted: boolean
+  /** Settings and instructions for Claude Code that came with the project. */
+  claudeFiles: string[]
 }
 
 /** What the user is looking at, for a program that works with them, such as Claude Code. */

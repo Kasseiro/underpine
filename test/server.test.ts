@@ -27,6 +27,10 @@ describe('who may talk to the server', () => {
     }
     expect((await call('GET', '/%61pi/projects')).statusCode).toBe(200)
   })
+  it('lets the page load nothing from elsewhere, and pictures nothing at all', async () => {
+    expect((await call('GET', '/api/projects')).headers['content-security-policy']).toContain("script-src 'self' 'wasm-unsafe-eval';")
+    expect((await call('GET', '/api/projects/Paper/raw?path=main.tex')).headers['content-security-policy']).toMatch(/^sandbox;/)
+  })
   it('refuses form posts', async () => {
     const r = await app.inject({ method: 'POST', url: '/api/projects', payload: '{"name":"x"}', headers: { host: 'localhost', 'x-underpine-key': key, 'content-type': 'text/plain' } })
     expect(r.statusCode).toBe(415)
@@ -38,6 +42,7 @@ describe('files', () => {
     const p = await openPaper()
     expect(p.config).toEqual({ mainFile: 'main.tex', engine: 'pdflatex' })
     expect(Object.keys(p.sources)).toEqual(expect.arrayContaining(['main.tex', 'references.bib']))
+    expect(p.claudeFiles).toEqual([])
   })
   it('keeps paths inside the project', async () => {
     symlinkSync('/etc', join(dir, 'out'))

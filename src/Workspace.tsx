@@ -94,7 +94,7 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
         <a className="icon" href="#/" aria-label="All projects" title="All projects"><ArrowLeft size={16} /></a>
         <h1>{name}</h1>
         <span className="space" />
-        <ClaudeCode status={status} project={name} />
+        <ClaudeCode status={status} project={store} />
         {view('source', 'Source only', FileText)}{view('both', 'Source and PDF', Columns2)}{view('pdf', 'PDF only', PanelRight)}
         <button className="icon" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Gear size={16} /></button>
       </header>

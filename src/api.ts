@@ -1,5 +1,5 @@
 import type { CompileResult, OpenedProject, OpenView, PdfBox, ProjectConfig, ProjectInfo, Settings, Status } from '../shared/types.ts'
-import { keyHeader } from './key.ts'
+import { keyHeader, keyWorks } from './key.ts'
 
 export class ApiError extends Error {
   status: number
@@ -23,6 +23,7 @@ async function request<T>(method: string, url: string, data?: unknown): Promise<
   }
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new ApiError(response.status, result.message ?? `The request failed (${response.status}).`)
+  keyWorks()
   return result as T
 }
 

@@ -14,6 +14,8 @@ import { lookup } from './lookup.ts'
 import { sandboxWorks } from './sandbox.ts'
 
 const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
+/** Keeps the page, which holds the key, from running or loading anything that is not part of the app. */
+const policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 const string = { type: 'string' } as const
 const body = (properties: object, required = Object.keys(properties)) => ({ schema: { body: { type: 'object', properties, required } } })
 
@@ -43,6 +45,7 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
   })
   app.addHook('onSend', async (_, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff').header('X-Frame-Options', 'DENY')
+    if (!reply.hasHeader('Content-Security-Policy')) reply.header('Content-Security-Policy', policy)
   })
   app.setErrorHandler((error: Error & { statusCode?: number }, _, reply) => {
     const code = error.statusCode ?? 500
@@ -69,8 +72,8 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
   app.post<P & { Body: { known: Record<string, string> } }>('/api/projects/:name/open', body({ known: { type: 'object', additionalProperties: string } }), async (r): Promise<OpenedProject> => {
     const at = await root(r)
     const list = await files.listFiles(at)
-    const [config, trusted, texts] = await Promise.all([files.readConfig(at), files.isTrusted(at), files.readSources(at, list, r.body.known)])
-    return { files: list, ...texts, config, trusted, pdfVersion: config.mainFile ? await pdfVersion(at, config.mainFile) : null }
+    const [config, trusted, claudeFiles, texts] = await Promise.all([files.readConfig(at), files.isTrusted(at), files.claudeFiles(at), files.readSources(at, list, r.body.known)])
+    return { files: list, ...texts, config, trusted, claudeFiles, pdfVersion: config.mainFile ? await pdfVersion(at, config.mainFile) : null }
   })
   app.put<P & { Body: { trusted: boolean } }>('/api/projects/:name/trust', body({ trusted: { type: 'boolean' } }), async r => {
     await files.setTrusted(await root(r), r.body.trusted)

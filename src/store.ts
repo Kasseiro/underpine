@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { findDuplicates, parseBib, type BibEntry } from '../shared/bibtex.ts'
 import { chapterOf, includes, indexSources, outline, type Heading, type ProjectIndex } from '../shared/latex.ts'
+import { matchCitations } from '../shared/references.ts'
 import type { CompileResult, FileEntry, OpenView, PdfBox, ProjectConfig, ProjectEvent, Settings, Source } from '../shared/types.ts'
 import { api, ApiError, listen, projectApi } from './api.ts'
 
@@ -71,8 +72,6 @@ export interface Library {
   duplicates: LibraryEntry[][]
 }
 
-const otherKeys = (e: BibEntry) => (e.fields.ids ? e.fields.ids.split(',').map(s => s.trim()) : [])
-
 /** Works out references, labels and headings, redoing only what an edit touched. */
 class Analysis {
   private bibs = new Map<string, { content: string; entries: LibraryEntry[] }>()
@@ -106,23 +105,7 @@ class Analysis {
       this.duplicates = findDuplicates(this.entries)
     }
     const { entries, duplicates } = this
-    const uses = new Map<string, number>()
-    for (const c of index.citations) uses.set(c.name, (uses.get(c.name) ?? 0) + 1)
-    const known = new Set(index.bibitems)
-    // Entries can be used without a citation when another entry points at them.
-    const linked = new Set<string>()
-    for (const e of entries) {
-      known.add(e.key)
-      for (const id of otherKeys(e)) known.add(id)
-      for (const list of [e.fields.crossref, e.fields.xdata, e.fields.xref, e.fields.entryset]) for (const key of list?.split(',') ?? []) linked.add(key.trim())
-    }
-    const missing = new Map<string, { key: string; path: string; line: number }>()
-    for (const c of index.citations) if (!known.has(c.name) && !missing.has(c.name)) missing.set(c.name, { key: c.name, path: c.path, line: c.line })
-    return {
-      entries, index, uses, duplicates,
-      missing: [...missing.values()],
-      unused: index.citesAll ? [] : entries.filter(e => !uses.has(e.key) && !linked.has(e.key) && !otherKeys(e).some(id => uses.has(id))),
-    }
+    return { entries, index, duplicates, ...matchCitations(index, entries) }
   }
 }
 
@@ -142,10 +125,12 @@ export class ProjectStore extends Observable {
   sources = new Map<string, OpenSource>()
   config: ProjectConfig = { mainFile: '', engine: 'pdflatex' }
   trusted = false
+  claudeFiles: string[] = []
   current = ''
   loaded = false
   loadError = ''
   conflicts = new Set<string>()
+  private editedAt = 0
   /** Set once TeX is known to be installed. */
   canCompile = false
   chapterOnly = false
@@ -190,7 +175,12 @@ export class ProjectStore extends Observable {
     const stopListening = listen(this.api.eventsUrl, data => {
       const event = JSON.parse(data) as ProjectEvent
       if (event.type === 'changed') void this.refresh().then(outside => { if (outside && settings.value.autoCompile) this.compileSoon(800) })
-      else if (event.type === 'show') void this.refresh().then(() => { this.open(event.path, event.line); void this.showInPdf(event.line, true) })
+      else if (event.type === 'show') void this.refresh().then(() => {
+        // Moving the cursor away from someone who is typing would put their words in the wrong place.
+        if (Date.now() - this.editedAt < 3000) return notices.show(`Claude wants to show you ${event.path}, line ${event.line}.`)
+        this.open(event.path, event.line)
+        void this.showInPdf(event.line, true)
+      })
       else if (event.type === 'compiled') { this.result = event.result; this.pdfVersion = event.result.pdfVersion; this.changed() }
       // The first pass is worth showing while later ones settle the references.
       else if (this.compiling) { this.pdfVersion = event.version; this.changed() }
@@ -226,6 +216,7 @@ export class ProjectStore extends Observable {
       this.files = p.files
       this.config = p.config
       this.trusted = p.trusted
+      this.claudeFiles = p.claudeFiles
       if (!this.compiling) this.pdfVersion = p.pdfVersion
       for (const [path, source] of Object.entries(p.sources)) {
         const mine = this.sources.get(path)
@@ -263,6 +254,7 @@ export class ProjectStore extends Observable {
     const s = this.sources.get(path)
     if (!s || s.content === content) return
     s.content = content
+    this.editedAt = Date.now()
     this.edits++
     this.noteUnsaved()
     clearTimeout(this.timers.get(path))

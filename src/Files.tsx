@@ -32,7 +32,8 @@ export function Files({ store }: { store: ProjectStore }) {
       try {
         const made = needsConverting(file.name) ? await asPng(file) : file
         const { path } = await store.api.upload(join(to, made.name), made)
-        if (path !== join(to, file.name)) notices.show(`LaTeX cannot use ${file.name}, so it was added as ${path}.`)
+        if (/\.eps$/i.test(path)) notices.show(`${path} was added, but it only shows with XeLaTeX. Install Ghostscript and add it again to use it everywhere.`)
+        else if (path !== join(to, file.name)) notices.show(`LaTeX cannot use ${file.name}, so it was added as ${path}.`)
       } catch (e) { report(e) }
     }
   })

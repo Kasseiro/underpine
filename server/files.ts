@@ -90,6 +90,9 @@ export async function listFiles(root: string): Promise<FileEntry[]> {
   return found.sort((a, b) => a.path.localeCompare(b.path))
 }
 
+/** What makes Claude Code behave differently in this folder, and can run programs. */
+export const claudeFiles = async (root: string) => (await readdir(root)).filter(name => /^(\.claude|\.mcp\.json|CLAUDE(\.local)?\.md)$/i.test(name))
+
 /** Reads the project's text files, leaving out the content of those the browser has already. */
 export async function readSources(root: string, files: FileEntry[], known: Record<string, string> = {}) {
   const sources: Record<string, Source> = {}

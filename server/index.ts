@@ -20,6 +20,7 @@ try {
 }
 await announce({ port, key, pid: process.pid })
 const shownPort = process.env.UNDERPINE_DEV ? 5173 : port
-console.log(`Underpine is running. Open it with this link:\n\n  http://localhost:${shownPort}/#key=${key}\n`)
+// Not “localhost”: that can also mean ::1, where another account on this computer could be waiting for the key.
+console.log(`Underpine is running. Open it with this link:\n\n  http://127.0.0.1:${shownPort}/#key=${key}\n`)
 console.log(`Projects are in ${folders.projects}`)
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => void withdraw(key).then(() => app.close()).then(() => process.exit(0)))

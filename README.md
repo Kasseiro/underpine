@@ -59,8 +59,8 @@ from the home page or from Settings.
 - Compiles as you write, or only when you press Ctrl+S: the Live switch decides
 - The last working PDF stays visible while you fix an error
 - Pictures as PNG, JPEG or PDF. When you add others in the Files panel they are
-  converted once, because LaTeX cannot read them: EPS to PDF, and SVG, WebP,
-  GIF, BMP and AVIF to PNG
+  converted once, because LaTeX cannot read them: EPS to PDF (with Ghostscript),
+  and SVG, WebP, GIF, BMP and AVIF to PNG
 
 **References**
 - Browse, search, add and edit the entries in your `.bib` files. The rest of
@@ -93,6 +93,10 @@ Claude edits your files itself, and you see each change at once. Through Underpi
 it can see what you have selected, compile and read the errors, search and check
 your references, add one by DOI, arXiv ID or ISBN, and show you a place in the
 text and PDF.
+
+Start Claude only in projects from people you trust. A project's folder can hold
+settings and instructions for Claude, and what Claude does is not held back by the
+sandbox that documents compile in.
 
 What Claude reads is sent to Anthropic. Underpine itself sends nothing, and
 nothing is shared unless you connect it.
@@ -135,7 +139,7 @@ Deleted files go to `.underpine/trash` inside the project.
 ## Development
 
 ```sh
-npm run dev        # http://localhost:5173, reloads as you edit
+npm run dev        # http://127.0.0.1:5173, reloads as you edit
 npm test           # compile tests are skipped without TeX Live
 npm run typecheck
 ```

@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
@@ -46,6 +46,10 @@ it('offers its tools and works in the project it was started in', async () => {
   const inner = await start(join(dir, 'parts'))
   expect((await use('check_references', {}, inner)).text).toContain('nobody2020')
   await inner.close()
+  writeFileSync(join(dir, 'aliases.bib'), '@book{new, ids={old, older}, title={A}}\n@book{alone, title={B}}')
+  writeFileSync(join(dir, 'parts/extra.tex'), '\\cite{older}')
+  expect((await use('check_references')).text).toMatch(/Never cited:\n<document \w+>\nalone\n/)
+  rmSync(join(dir, 'aliases.bib'))
   expect((await use('search_references', { query: 'knuth' })).text).toMatch(/knuth\d+/i)
   expect((await use('search_references', { project: '../..' })).failed).toBe(true)
 })
@@ -60,7 +64,7 @@ it('knows what is selected only while the project is open', async () => {
   await app.inject({ method: 'PUT', url: '/api/projects/Paper/view', payload: view, headers })
   const seen = await use('get_open_document')
   expect(seen.text).toContain(`File: ${join(dir, 'main.tex')}`)
-  expect(seen.text).toContain('Selected, lines 3-4:\nsome words')
+  expect(seen.text).toMatch(/Selected, lines 3-4:\n<document (\w{8})>\nsome words\n<\/document \1>/)
 
   expect((await use('show_in_editor', { file: join(dir, 'main.tex'), line: 5 })).text).toBe('Showing main.tex, line 5.')
   let got = ''
@@ -93,7 +97,7 @@ it.skipIf(!hasTex)('compiles and reports errors with their place', { timeout: 60
   expect(good.text).toContain('Compiled')
   expect(statSync(/PDF: (.+)$/m.exec(good.text)![1]).size).toBeGreaterThan(1000)
   writeFileSync(join(dir, 'main.tex'), '\\documentclass{article}\n\\begin{document}\nHi \\nonsense\n\\end{document}\n')
-  expect((await use('compile')).text).toMatch(/Errors \(1\):\n- main\.tex:3: /)
+  expect((await use('compile')).text).toMatch(/Errors \(1\):\n<document \w+>\n- main\.tex:3: /)
 })
 
 it('says so when the app is not running', async () => {
