@@ -1,0 +1,94 @@
+name: Test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - name: Install TeX Live and the sandbox
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends texlive-latex-extra texlive-publishers texlive-science texlive-bibtex-extra texlive-fonts-recommended texlive-luatex texlive-xetex texlive-lang-european texlive-lang-german lmodern latexmk biber bubblewrap ghostscript
+          # Ubuntu does not let ordinary programs make sandboxes unless this is off.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      TEXDIR: C:\texlive
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: texlive
+        with:
+          path: C:\texlive
+          key: texlive-windows-1
+      - name: Install TeX Live
+        if: steps.texlive.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cd $env:RUNNER_TEMP
+          curl.exe -fsSLO https://mirrors.ctan.org/systems/texlive/tlnet/install-tl.zip
+          Expand-Archive install-tl.zip .
+          @"
+          selected_scheme scheme-basic
+          TEXDIR $env:TEXDIR
+          TEXMFLOCAL $env:TEXDIR/texmf-local
+          TEXMFSYSCONFIG $env:TEXDIR/texmf-config
+          TEXMFSYSVAR $env:TEXDIR/texmf-var
+          collection-latexrecommended 1
+          collection-latexextra 1
+          collection-fontsrecommended 1
+          collection-bibtexextra 1
+          collection-mathscience 1
+          collection-pictures 1
+          collection-publishers 1
+          collection-binextra 1
+          collection-luatex 1
+          collection-xetex 1
+          collection-langeuropean 1
+          collection-langgerman 1
+          collection-wintools 1
+          tlpdbopt_install_docfiles 0
+          tlpdbopt_install_srcfiles 0
+          tlpdbopt_desktop_integration 0
+          tlpdbopt_file_assocs 0
+          tlpdbopt_w32_multi_user 0
+          "@ | Set-Content profile.txt
+          $folder = (Get-ChildItem -Directory install-tl-2*)[0].FullName
+          & "$folder\install-tl-windows.bat" -no-gui -profile profile.txt
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.texlive.outputs.cache-hit != 'true'
+        with:
+          path: C:\texlive
+          key: texlive-windows-1
+      - run: Add-Content $env:GITHUB_PATH "$env:TEXDIR\bin\windows"
+        shell: pwsh
+      - run: latexmk -v; pdflatex --version; biber --version
+        shell: pwsh
+      - run: npm test

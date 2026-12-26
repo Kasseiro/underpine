@@ -5,6 +5,8 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { defaultSettings, isTextFile, type FileEntry, type ProjectConfig, type ProjectInfo, type Settings, type Source, type Template } from '../shared/types.ts'
 
+export const windows = process.platform === 'win32'
+
 export class HttpError extends Error {
   statusCode: number
   constructor(statusCode: number, message: string) {
@@ -24,19 +26,33 @@ const maxTextSize = 4 * 1024 * 1024
 export const versionOf = (content: string | Buffer) => createHash('sha256').update(content).digest('hex').slice(0, 16)
 const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT'
 
+/** Windows refuses to replace a file while another program, such as a virus scanner, has it open. */
+export async function replace(from: string, to: string) {
+  for (let tries = 0; ; tries++) {
+    try { return await rename(from, to) } catch (e) {
+      if (!windows || tries === 10 || !['EPERM', 'EACCES', 'EBUSY'].includes((e as NodeJS.ErrnoException).code!)) throw e
+      await new Promise(r => setTimeout(r, 50))
+    }
+  }
+}
+
 async function writeAtomically(path: string, content: string | Buffer) {
   const mode = await stat(path).then(s => s.mode & 0o777, () => 0o644)
   const temporary = join(dirname(path), `.${basename(path)}.${randomUUID().slice(0, 8)}.tmp`)
   try {
     await writeFile(temporary, content, { mode })
-    await rename(temporary, path)
+    await replace(temporary, path)
   } catch (e) {
     await rm(temporary, { force: true })
     throw e
   }
 }
 
+/** Names that Windows keeps for itself, or reads as something other than a file. */
+const reserved = (name: string) => windows && /[<>:"|?*]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)
+
 function checkName(name: string) {
+  if (reserved(name)) throw new HttpError(400, `Windows does not allow the name “${name}”.`)
   if (!name || name !== name.trim() || name.startsWith('.') || /[/\\\0-\x1f]/.test(name) || name.length > 120) {
     throw new HttpError(400, 'Names cannot be empty, start with a dot, or contain slashes.')
   }
@@ -57,6 +73,8 @@ export async function projectRoot(name: string): Promise<string> {
 export async function inside(root: string, path: string): Promise<string> {
   const parts = path.split('/')
   if (parts.some(p => !p || p.startsWith('.') || /[\\\0-\x1f]/.test(p))) throw new HttpError(400, `“${path}” is not a valid path.`)
+  const bad = parts.find(reserved)
+  if (bad) throw new HttpError(400, `Windows does not allow the name “${bad}”.`)
   const full = resolve(root, path)
   let existing = full
   for (;;) {

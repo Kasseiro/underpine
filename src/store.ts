@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { findDuplicates, parseBib, type BibEntry } from '../shared/bibtex.ts'
 import { chapterOf, includes, indexSources, outline, type Heading, type ProjectIndex } from '../shared/latex.ts'
 import { matchCitations } from '../shared/references.ts'
-import type { CompileResult, FileEntry, OpenView, PdfBox, ProjectConfig, ProjectEvent, Settings, Source } from '../shared/types.ts'
+import type { CompileResult, FileEntry, OpenedProject, OpenView, PdfBox, ProjectConfig, ProjectEvent, Settings, Source } from '../shared/types.ts'
 import { api, ApiError, listen, projectApi } from './api.ts'
 
 /** Minimal observable: components re-render when `changed` is called. */
@@ -125,7 +125,7 @@ export class ProjectStore extends Observable {
   sources = new Map<string, OpenSource>()
   config: ProjectConfig = { mainFile: '', engine: 'pdflatex' }
   trusted = false
-  claudeFiles: string[] = []
+  claude: OpenedProject['claude'] = { start: '', files: [] }
   current = ''
   loaded = false
   loadError = ''
@@ -216,7 +216,7 @@ export class ProjectStore extends Observable {
       this.files = p.files
       this.config = p.config
       this.trusted = p.trusted
-      this.claudeFiles = p.claudeFiles
+      this.claude = p.claude
       if (!this.compiling) this.pdfVersion = p.pdfVersion
       for (const [path, source] of Object.entries(p.sources)) {
         const mine = this.sources.get(path)

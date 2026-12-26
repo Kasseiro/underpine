@@ -10,8 +10,10 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cp, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, resolve } from 'node:path'
+import { constants, setPriority } from 'node:os'
+import { delimiter, join, resolve, sep } from 'node:path'
 import { comparePdfs } from './comparePdfs.ts'
+import { windows } from './files.ts'
 import { confined, findProgram } from './sandbox.ts'
 
 type Stamp = [path: string, stamp: string]
@@ -39,7 +41,7 @@ const readVerdict = (out: string): Promise<Verdict | null> => readFile(verdictFi
 export async function fastStart(root: string, main: string, out: string): Promise<{ format: string; folder: string; env: { TEXFORMATS: string } } | null> {
   const [key, verdict] = await Promise.all([keyOf(root, main), readVerdict(out)])
   if (!key || !verdict?.good || verdict.key !== key || !await unchanged(verdict.inputs)) return null
-  return { format: `up-${key}`, folder: folderOf(out), env: { TEXFORMATS: `${folderOf(out)}:${process.env.TEXFORMATS ?? ''}` } }
+  return { format: `up-${key}`, folder: folderOf(out), env: { TEXFORMATS: `${folderOf(out)}${delimiter}${process.env.TEXFORMATS ?? ''}` } }
 }
 
 const trials = new Map<string, Promise<void>>()
@@ -52,16 +54,17 @@ export function stopTrials() {
 
 async function tex(root: string, folder: string, signal: AbortSignal, args: string[], env: Record<string, string> = {}): Promise<number | null> {
   // Lowest priority: the reader's own compiles come first.
-  const command = await confined(['nice', '-n', '19', 'pdflatex', '-interaction=nonstopmode', '-no-shell-escape', ...args], { root, cache: join(folder, '..', 'texmf-var'), writable: [folder] }, env)
+  const command = await confined([...(windows ? [] : ['nice', '-n', '19']), 'pdflatex', '-interaction=nonstopmode', '-no-shell-escape', ...args], { root, cache: join(folder, '..', 'texmf-var'), writable: [folder] }, env)
   return new Promise(done => {
-    const child = spawn(command.file, command.args, { cwd: root, stdio: 'ignore', env: command.env, signal, timeout: 60_000, killSignal: 'SIGKILL' })
+    const child = spawn(command.file, command.args, { cwd: root, stdio: 'ignore', env: command.env, signal, timeout: 60_000, killSignal: 'SIGKILL', windowsHide: true })
+    if (windows && child.pid) try { setPriority(child.pid, constants.priority.PRIORITY_LOW) } catch { /* already finished */ }
     child.on('error', () => done(-1))
     child.on('close', done)
   })
 }
 
 const inputsOf = async (fls: string, root: string, out: string) =>
-  [...new Set([...(await readFile(fls, 'utf8')).matchAll(/^INPUT (.+)$/gm)].map(m => (isAbsolute(m[1]) ? m[1] : resolve(root, m[1]))))].filter(p => !p.startsWith(out + '/'))
+  [...new Set([...(await readFile(fls, 'utf8')).matchAll(/^INPUT (.+)$/gm)].map(m => resolve(root, m[1])))].filter(p => !p.startsWith(out + sep))
 
 const ignored = /\.(log|fls|pdf|synctex\.gz|fdb_latexmk)$/
 /** Everything a run wrote besides the PDF and logs, such as index and contents files. */
@@ -100,7 +103,7 @@ async function attempt(root: string, main: string, job: string, out: string, pas
     const code = await tex(root, folder, signal, [...extra, '-recorder', '-file-line-error', '-synctex=1', `-output-directory=${to}`, `./${main}`], { ...env, ...more })
     return { code, to }
   }
-  const [normal, fast] = await Promise.all([trial('normal', []), trial('fast', [`-fmt=up-${key}`], { TEXFORMATS: `${folder}:${process.env.TEXFORMATS ?? ''}` })])
+  const [normal, fast] = await Promise.all([trial('normal', []), trial('fast', [`-fmt=up-${key}`], { TEXFORMATS: `${folder}${delimiter}${process.env.TEXFORMATS ?? ''}` })])
   if (signal.aborted) return
   const used = await stampAll(await inputsOf(join(normal.to, `${job}.fls`), root, out))
   const pdfOf = ({ to }: { to: string }) => join(to, `${job}.pdf`)

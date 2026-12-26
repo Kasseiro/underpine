@@ -42,10 +42,10 @@ describe('files', () => {
     const p = await openPaper()
     expect(p.config).toEqual({ mainFile: 'main.tex', engine: 'pdflatex' })
     expect(Object.keys(p.sources)).toEqual(expect.arrayContaining(['main.tex', 'references.bib']))
-    expect(p.claudeFiles).toEqual([])
+    expect(p.claude.files).toEqual([])
   })
   it('keeps paths inside the project', async () => {
-    symlinkSync('/etc', join(dir, 'out'))
+    symlinkSync(process.env.UNDERPINE_TEST_HOME!, join(dir, 'out'))
     for (const path of ['../x.tex', '/etc/x', 'a/../../x', '.underpine/x', 'out/x.tex', '']) {
       expect((await call('POST', '/api/projects/Paper/files', { path, kind: 'file' })).statusCode, path).toBe(400)
     }

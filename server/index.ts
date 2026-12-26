@@ -19,7 +19,7 @@ try {
   process.exit(1)
 }
 await announce({ port, key, pid: process.pid })
-const shownPort = process.env.UNDERPINE_DEV ? 5173 : port
+const shownPort = process.argv.includes('dev') ? 5173 : port
 // Not “localhost”: that can also mean ::1, where another account on this computer could be waiting for the key.
 console.log(`Underpine is running. Open it with this link:\n\n  http://127.0.0.1:${shownPort}/#key=${key}\n`)
 console.log(`Projects are in ${folders.projects}`)

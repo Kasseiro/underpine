@@ -1,12 +1,12 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { constants, lstat, mkdir, open, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { constants, lstat, mkdir, open, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { parseBibLog, parseLog } from '../shared/log.ts'
 import type { CompileResult, FileEntry, PdfBox, ProjectConfig, Status } from '../shared/types.ts'
-import { folders, HttpError, inside, inTurn, listFiles, readConfig } from './files.ts'
+import { folders, HttpError, inside, inTurn, listFiles, readConfig, replace, windows } from './files.ts'
 import { fastStart, stopTrials, tryPreamble } from './preamble.ts'
 import { biberIsSafe, confined, findProgram, sandboxWorks } from './sandbox.ts'
 
@@ -14,6 +14,8 @@ const run = promisify(execFile)
 const timeLimit = 5 * 60_000
 interface Job { child: ChildProcess; done: Promise<unknown>; stopped: boolean; inPass: boolean; endAfterPass: boolean }
 const running = new Map<string, Job>()
+/** The way TeX writes a path, on Windows as well. */
+const forTeX = (path: string) => path.replaceAll(sep, '/')
 /** Counts compile and stop requests per project, so that only the latest one goes on. */
 const latest = new Map<string, number>()
 const supersede = (root: string) => { const n = (latest.get(root) ?? 0) + 1; latest.set(root, n); return n }
@@ -62,8 +64,12 @@ async function stopRunning(root: string) {
   if (!job) return
   job.stopped = true
   // latexmk starts other programs, so the whole group has to go.
-  try { process.kill(-job.child.pid!, 'SIGTERM') } catch { /* already finished */ }
-  const force = setTimeout(() => { try { process.kill(-job.child.pid!, 'SIGKILL') } catch { /* finished */ } }, 2000)
+  const end = (signal: 'SIGTERM' | 'SIGKILL') => {
+    if (windows) execFile('taskkill', ['/pid', String(job.child.pid), '/t', '/f'], () => {})
+    else try { process.kill(-job.child.pid!, signal) } catch { /* already finished */ }
+  }
+  end('SIGTERM')
+  const force = setTimeout(end, 2000, 'SIGKILL')
   await job.done
   clearTimeout(force)
 }
@@ -103,9 +109,9 @@ async function publish(from: string, shown: string, began: number): Promise<'new
   if (!tail.includes('%%EOF')) { await rm(next, { force: true }); return 'none' }
   await utimes(next, made.atime, made.mtime)
   const synctex = shown.replace(/pdf$/, 'synctex.gz')
-  if (await regular(from + '.synctex.gz')) await copyMade(from + '.synctex.gz', next + '.gz').then(() => rename(next + '.gz', synctex))
+  if (await regular(from + '.synctex.gz')) await copyMade(from + '.synctex.gz', next + '.gz').then(() => replace(next + '.gz', synctex))
   else await rm(synctex, { force: true })
-  await rename(next, shown)
+  await replace(next, shown)
   return 'new'
 }
 
@@ -146,6 +152,9 @@ const helpers = (biber: BiberUse) => [
   { yes: '$biber = "internal direct biber %O %S";', local: '$biber = "internal local_biber biber %O %S";', no: '$biber = "internal no_biber";' }[biber],
 ].join(' ')
 
+/** There is no sandbox for Windows and macOS. */
+const sandboxAdvice = process.platform === 'linux' ? 'Install the bubblewrap package, or t' : 'T'
+
 export interface CompileOptions { trusted: boolean; chapter?: string | null }
 
 export async function compile(root: string, config: ProjectConfig, options: CompileOptions): Promise<CompileResult> {
@@ -153,9 +162,13 @@ export async function compile(root: string, config: ProjectConfig, options: Comp
   await inside(root, config.mainFile)
   if (/[`$"\\%~&;|<>\0-\x1f]/.test(config.mainFile)) throw new HttpError(400, 'The name of the main file has characters that TeX cannot handle. Rename it using letters, digits, spaces, dots, dashes or underscores.')
   if (!await findProgram('latexmk')) throw new HttpError(503, 'latexmk was not found. Install TeX Live to compile.')
+  // Windows looks for programs in the current folder first, so a project could bring its own “pdflatex”.
+  if (windows && !options.trusted && (await readdir(root)).some(name => /\.(exe|com|bat|cmd|vbs|vbe|js|jse|wsf|wsh|msc)$/i.test(name))) {
+    throw new HttpError(400, 'This project has programs in its main folder, which Windows could start by mistake. Remove them, or trust this project in Settings.')
+  }
   // Lua in a document can write to any file, at least in the LuaTeX of 2023.
   if (config.engine === 'lualatex' && !options.trusted && !await sandboxWorks()) {
-    throw new HttpError(400, 'LuaLaTeX lets a document change your files, so it needs the sandbox. Install the bubblewrap package, or trust this project in Settings.')
+    throw new HttpError(400, `LuaLaTeX lets a document change your files, so it needs the sandbox. ${sandboxAdvice}rust this project in Settings.`)
   }
   const ticket = supersede(root)
   await stopRunning(root)
@@ -203,8 +216,10 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
   const tex = join(out, 'tex')
   const biber: BiberUse = trusted || await sandboxWorks() ? 'yes' : await biberIsSafe() ? 'local' : 'no'
   const engine = { pdflatex: '-pdf', xelatex: '-pdfxe', lualatex: '-pdflua' }[config.engine]
+  const helperFile = join(out, 'helpers.pl')
+  await writeFile(helperFile, helpers(biber))
   const args = [
-    ...(trusted ? ['-shell-escape'] : ['-norc', '-no-shell-escape', '-e', helpers(biber)]),
+    ...(trusted ? ['-shell-escape'] : ['-norc', '-no-shell-escape', '-r', helperFile]),
     engine, '-f', '-interaction=nonstopmode', '-file-line-error', '-synctex=1', `-outdir=${tex}`,
     ...(startOver ? ['-g'] : []),
     ...(chapter ? [`-usepretex=\\includeonly{${chapter}}`] : []),
@@ -215,9 +230,9 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
   const shown = pdfPath(root, config.mainFile)
   const command = trusted
     ? { file: 'latexmk', args, env: { ...process.env, max_print_line: '10000' } }
-    : await confined(['latexmk', ...args], { root, cache: join(out, 'texmf-var'), writable: [tex], readonly: fast ? [fast.folder] : [] }, fast?.env)
+    : await confined(['latexmk', ...args], { root, cache: join(out, 'texmf-var'), writable: [tex], readonly: [helperFile, ...(fast ? [fast.folder] : [])] }, fast?.env)
   const began = Date.now()
-  const child = spawn(command.file, command.args, { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: command.env })
+  const child = spawn(command.file, command.args, { cwd: root, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: command.env })
   let output = ''
   const job: Job = { child, done: Promise.resolve(), stopped: false, inPass: true, endAfterPass: false }
   let passSeconds = 0
@@ -265,13 +280,13 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
   const log = await readLog(base + '.log')
   // After a fatal error the PDF from an earlier run is still lying there.
   const made = !/Fatal error occurred, no output/.test(log) && await publish(base, shown, began) !== 'none'
-  const issues = parseLog(log, root, files.filter(f => f.kind === 'file').map(f => f.path))
+  const issues = parseLog(log, forTeX(root), files.filter(f => f.kind === 'file').map(f => f.path))
   // The bibliography log stays behind when a document stops having one.
   if (/\.bbl\b/.test(log)) issues.push(...parseBibLog(await readLog(base + '.blg')))
   if (biber !== 'yes' && output.includes('Underpine: Biber was not started.')) {
     issues.push({ level: 'error', message: biber === 'local'
-      ? 'The bibliography was left out because it uses a web address, which could send your files away. Install the bubblewrap package, or trust this project in Settings.'
-      : 'The bibliography was left out because this version of Biber can run code from a document. Install the bubblewrap package or Biber 2.24, or trust this project in Settings.' })
+      ? `The bibliography was left out because it uses a web address, which could send your files away. ${sandboxAdvice}rust this project in Settings.`
+      : `The bibliography was left out because this version of Biber can run code from a document. ${sandboxAdvice}rust this project in Settings.` })
   }
   // These engines take EPS for something else and leave the picture out without a word.
   if (config.engine !== 'xelatex' && !trusted && files.some(f => /\.eps$/i.test(f.path))) {
@@ -289,7 +304,7 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
 
 export async function sourceToPdf(root: string, main: string, path: string, line: number): Promise<PdfBox | null> {
   await inside(root, path)
-  for (const name of [`${root}/./${path}`, `${root}/${path}`, path]) {
+  for (const name of [`${forTeX(root)}/./${path}`, `${forTeX(root)}/${path}`, path]) {
     const { stdout } = await run('synctex', ['view', '-i', `${line}:0:${name}`, '-o', pdfPath(root, main)]).catch(() => ({ stdout: '' }))
     const value = (k: string) => Number(new RegExp(`^${k}:(-?[\\d.]+)`, 'm').exec(stdout)?.[1])
     if (value('Page')) return { page: value('Page'), x: value('h'), y: value('v') - value('H'), width: value('W'), height: value('H') }
@@ -302,6 +317,6 @@ export async function pdfToSource(root: string, main: string, page: number, x: n
   const input = /^Input:(.+)$/m.exec(stdout)?.[1]
   const line = Number(/^Line:(\d+)/m.exec(stdout)?.[1])
   if (!input || !line) return null
-  const path = input.replace(root + '/', '').replace(/^(\.\/)+/, '')
-  return path.startsWith('/') ? null : { path, line }
+  const path = forTeX(input).replace(forTeX(root) + '/', '').replace(/^(\.\/)+/, '')
+  return /^(\/|\w:)/.test(path) ? null : { path, line }
 }

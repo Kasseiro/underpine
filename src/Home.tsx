@@ -15,6 +15,8 @@ function when(time: number) {
   return new Date(time).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+export const onWindows = navigator.platform.startsWith('Win')
+
 export function SetupNotice({ status }: { status: Status }) {
   const { tools } = status
   if (tools.latexmk && tools.pdflatex) {
@@ -22,8 +24,9 @@ export function SetupNotice({ status }: { status: Status }) {
   }
   return (
     <div className="banner" role="status">
+      {onWindows ? <p>You can write now, but making PDFs needs TeX Live, which was not found. Install it from <a href="https://tug.org/texlive/windows.html" target="_blank" rel="noreferrer">tug.org/texlive</a>, and then start Underpine again from a new window.</p> : <>
       <p>You can write now, but making PDFs needs TeX Live, which is not installed. On Ubuntu or Debian, run this and then reload the page:</p>
-      <code>sudo apt install texlive-latex-extra texlive-science texlive-publishers texlive-bibtex-extra texlive-xetex texlive-luatex latexmk biber bubblewrap</code>
+      <code>sudo apt install texlive-latex-extra texlive-science texlive-publishers texlive-bibtex-extra texlive-xetex texlive-luatex latexmk biber bubblewrap</code></>}
     </div>
   )
 }

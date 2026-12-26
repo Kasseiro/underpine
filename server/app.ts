@@ -21,7 +21,8 @@ const body = (properties: object, required = Object.keys(properties)) => ({ sche
 
 const query = (...names: string[]) => ({ schema: { querystring: { type: 'object', properties: Object.fromEntries(names.map(n => [n, string])), required: names } } })
 
-const quoted = (s: string) => (/^[\w./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`)
+/** For pasting into a terminal: a Unix shell, or PowerShell, which also reads curly quotes as quotes. */
+const quoted = (s: string) => (/^[\w./-]+$/.test(s) ? s : `'${files.windows ? s.replace(/['‘’‚‛]/g, '$&$&') : s.replaceAll("'", `'\\''`)}'`)
 const claudeCommand = `claude mcp add --scope user underpine -- ${quoted(process.execPath)} ${quoted(join(import.meta.dirname, 'mcp.ts'))}`
 
 type P = { Params: { name: string } }
@@ -72,8 +73,8 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
   app.post<P & { Body: { known: Record<string, string> } }>('/api/projects/:name/open', body({ known: { type: 'object', additionalProperties: string } }), async (r): Promise<OpenedProject> => {
     const at = await root(r)
     const list = await files.listFiles(at)
-    const [config, trusted, claudeFiles, texts] = await Promise.all([files.readConfig(at), files.isTrusted(at), files.claudeFiles(at), files.readSources(at, list, r.body.known)])
-    return { files: list, ...texts, config, trusted, claudeFiles, pdfVersion: config.mainFile ? await pdfVersion(at, config.mainFile) : null }
+    const [config, trusted, found, texts] = await Promise.all([files.readConfig(at), files.isTrusted(at), files.claudeFiles(at), files.readSources(at, list, r.body.known)])
+    return { files: list, ...texts, config, trusted, claude: { start: `cd ${quoted(at)}${files.windows ? '\n' : ' && '}claude`, files: found }, pdfVersion: config.mainFile ? await pdfVersion(at, config.mainFile) : null }
   })
   app.put<P & { Body: { trusted: boolean } }>('/api/projects/:name/trust', body({ trusted: { type: 'boolean' } }), async r => {
     await files.setTrusted(await root(r), r.body.trusted)
@@ -178,7 +179,7 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
     reply.hijack()
     reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
     reply.raw.write(':\n\n')
-    const watcher = watch(at, { ignoreInitial: true, ignored: p => /(^|\/)(\.|node_modules(\/|$))/.test(relative(at, p)) })
+    const watcher = watch(at, { ignoreInitial: true, ignored: p => /(^|[\\/])(\.|node_modules([\\/]|$))/.test(relative(at, p)) })
     let timer: NodeJS.Timeout | undefined
     const send = (event: ProjectEvent) => reply.raw.write(`data: ${JSON.stringify(event)}\n\n`)
     const sendPdf = (version: string | null) => { if (version) send({ type: 'pdf', version }) }

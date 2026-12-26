@@ -14,7 +14,7 @@ export function parseLog(log: string, root = '', files: string[] = []): Issue[] 
   const local = (p: string | null | undefined) => {
     if (!p) return undefined
     const path = tidy(root && p.startsWith(root + '/') ? p.slice(root.length + 1) : p)
-    return path.startsWith('/') ? undefined : path
+    return /^(\/|[a-z]:)/i.test(path) ? undefined : path
   }
   const here = () => local(stack.findLast(f => f !== null))
   const lines = log.split(/\r?\n/)

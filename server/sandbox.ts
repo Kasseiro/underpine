@@ -11,11 +11,12 @@ import { access, constants, mkdir, realpath } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { promisify } from 'node:util'
-import { folders } from './files.ts'
+import { folders, windows } from './files.ts'
 
 const run = promisify(execFile)
 
 export async function findProgram(name: string): Promise<string | null> {
+  if (windows) name += '.exe'
   for (const folder of (process.env.PATH ?? '').split(delimiter)) {
     if (folder && await access(join(folder, name), constants.X_OK).then(() => true, () => false)) return join(folder, name)
   }
@@ -53,7 +54,9 @@ const readable = () => (trees ??= (async () => {
     .filter(p => p !== '/' && !home.startsWith(p))
 })())
 
-const kept = /^(PATH|HOME|USER|LANG|LANGUAGE|LC_\w+|TZ|TEX\w*|BIBINPUTS|BSTINPUTS|MF\w*|SOURCE_DATE_EPOCH|FORCE_SOURCE_DATE)$/
+/** Windows programs do not start without some of these. */
+const keptOnWindows = /^(SYSTEM(ROOT|DRIVE)|WINDIR|COMSPEC|PATHEXT|TEMP|TMP|USERPROFILE|(LOCAL)?APPDATA|PROGRAM(DATA|FILES.*))$/i
+const kept = /^(PATH|HOME|USER|LANG|LANGUAGE|LC_\w+|TZ|TEX\w*|BIBINPUTS|BSTINPUTS|MF\w*|SOURCE_DATE_EPOCH|FORCE_SOURCE_DATE)$/i
 
 export interface Command { file: string; args: string[]; env: NodeJS.ProcessEnv }
 export interface Access { root: string; cache: string; writable: string[]; readonly?: string[] }
@@ -62,7 +65,7 @@ export interface Access { root: string; cache: string; writable: string[]; reado
 export async function confined(command: string[], { root, cache, writable, readonly = [] }: Access, extra: NodeJS.ProcessEnv = {}): Promise<Command> {
   // TeX may write to its font cache, so no two projects share one.
   await Promise.all([mkdir(cache, { recursive: true }), biberVersion()])
-  const env: NodeJS.ProcessEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => kept.test(k))), ...extra, TEXMFVAR: cache, PAR_GLOBAL_TMPDIR: biberFolder, max_print_line: '10000' }
+  const env: NodeJS.ProcessEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => kept.test(k) || (windows && keptOnWindows.test(k)))), ...extra, TEXMFVAR: cache, PAR_GLOBAL_TMPDIR: biberFolder, max_print_line: '10000' }
   // A document that never stops writing should not fill the disk.
   const limited = await findProgram('prlimit') ? ['prlimit', '--fsize=1000000000', '--', ...command] : command
   if (!await sandboxWorks()) return { file: limited[0], args: limited.slice(1), env }
