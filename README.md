@@ -52,7 +52,6 @@ from the home page or from Settings.
   and find and replace across the project
 - Changes save as you type. If another program edits the same file, you choose
   which version to keep
-
 - Import a Markdown paper with its `.bib` files and pictures as a new project. This
   needs [pandoc](https://pandoc.org/installing.html) 3 or newer. What could not be
   carried over is listed at the top of the result
