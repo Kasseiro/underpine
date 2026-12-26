@@ -425,7 +425,13 @@ export class ProjectStore extends Observable {
   async showInSource(page: number, x: number, y: number) {
     try {
       const { place } = await this.api.toSource(page, x, y)
-      if (place && this.sources.has(place.path)) this.open(place.path, place.line)
+      const lines = place && this.content(place.path)?.split('\n')
+      if (place && lines) {
+        // TeX notes a paragraph's last line as the blank one that ends it.
+        let line = place.line
+        while (line > 1 && !lines[line - 1]?.trim()) line--
+        this.open(place.path, line)
+      }
       else notices.show('This part of the PDF does not come from a file in the project.')
     } catch (e) { report(e) }
   }

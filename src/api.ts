@@ -76,7 +76,7 @@ export function projectApi(name: string) {
     saveConfig: (c: ProjectConfig) => request<ProjectConfig>('PUT', `${at}/config`, c),
     save: (path: string, content: string, base: string) => request<{ version: string }>('PUT', `${at}/source`, { path, content, base }),
     create: (path: string, kind: 'file' | 'folder') => request('POST', `${at}/files`, { path, kind }),
-    upload: (path: string, file: File) => request('POST', `${at}/upload?path=${encodeURIComponent(path)}`, new Blob([file])),
+    upload: (path: string, file: File) => request<{ path: string }>('POST', `${at}/upload?path=${encodeURIComponent(path)}`, new Blob([file])),
     move: (from: string, to: string) => request('POST', `${at}/move`, { from, to }),
     trash: (path: string) => request('POST', `${at}/trash`, { path }),
     compile: (chapter: string | null) => request<CompileResult>('POST', `${at}/compile`, { chapter }),

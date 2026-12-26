@@ -5,7 +5,8 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import type { OpenedProject, OpenView, ProjectConfig, ProjectEvent, Settings, Status } from '../shared/types.ts'
-import { compile, findTools, pdfPath, pdfReady, pdfToSource, pdfVersion, sourceToPdf, stopAfterPass, stopAll, stopCompile } from './compile.ts'
+import { compile, findTools, forget, pdfPath, pdfReady, pdfToSource, pdfVersion, sourceToPdf, stopAfterPass, stopAll, stopCompile } from './compile.ts'
+import { epsToPdf } from './eps.ts'
 import * as files from './files.ts'
 import { HttpError } from './files.ts'
 import { sameKey } from './key.ts'
@@ -61,6 +62,7 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
   app.get('/api/projects', files.listProjects)
   app.post<{ Body: { name: string; template: string } }>('/api/projects', body({ name: string, template: string }), async r => {
     await files.createProject(r.body.name, r.body.template)
+    await forget(await files.projectRoot(r.body.name))
     return { name: r.body.name }
   })
 
@@ -91,8 +93,11 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
   })
   app.post<P & { Querystring: { path: string }; Body: Buffer }>('/api/projects/:name/upload', query('path'), async r => {
     if (!Buffer.isBuffer(r.body)) throw new HttpError(415, 'Send the file as application/octet-stream.')
-    await files.createFile(await root(r), r.query.path, r.body)
-    return {}
+    const at = await root(r)
+    const pdf = /\.eps$/i.test(r.query.path) ? await epsToPdf(r.body) : null
+    const path = pdf ? r.query.path.replace(/eps$/i, 'pdf') : r.query.path
+    await files.createFile(at, path, pdf ?? r.body)
+    return { path }
   })
   app.post<P & { Body: { from: string; to: string } }>('/api/projects/:name/move', body({ from: string, to: string }), async r => {
     await files.move(await root(r), r.body.from, r.body.to)

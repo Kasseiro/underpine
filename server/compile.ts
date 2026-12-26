@@ -6,7 +6,7 @@ import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { parseBibLog, parseLog } from '../shared/log.ts'
 import type { CompileResult, FileEntry, PdfBox, ProjectConfig, Status } from '../shared/types.ts'
-import { folders, HttpError, inside, inTurn, listFiles } from './files.ts'
+import { folders, HttpError, inside, inTurn, listFiles, readConfig } from './files.ts'
 import { fastStart, stopTrials, tryPreamble } from './preamble.ts'
 import { biberIsSafe, confined, findProgram, sandboxWorks } from './sandbox.ts'
 
@@ -25,6 +25,12 @@ const supersede = (root: string) => { const n = (latest.get(root) ?? 0) + 1; lat
 export const buildFolder = (root: string, main: string) =>
   join(folders.cache, 'build', createHash('sha256').update(`${root}\0${main}`).digest('hex').slice(0, 24))
 const jobName = (main: string) => basename(main).replace(/\.[^.]+$/, '')
+/** A new project may take the name of one that was deleted, and must not show its PDF. */
+export async function forget(root: string) {
+  const { mainFile } = await readConfig(root)
+  await rm(buildFolder(root, mainFile), { recursive: true, force: true })
+}
+
 /** A copy of the last PDF that was made, so a failed or running compile never takes it away. */
 export const pdfPath = (root: string, main: string) => join(buildFolder(root, main), 'shown', 'document.pdf')
 
@@ -266,6 +272,12 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
     issues.push({ level: 'error', message: biber === 'local'
       ? 'The bibliography was left out because it uses a web address, which could send your files away. Install the bubblewrap package, or trust this project in Settings.'
       : 'The bibliography was left out because this version of Biber can run code from a document. Install the bubblewrap package or Biber 2.24, or trust this project in Settings.' })
+  }
+  // These engines take EPS for something else and leave the picture out without a word.
+  if (config.engine !== 'xelatex' && files.some(f => /\.eps$/i.test(f.path))) {
+    for (const eps of new Set((await readLog(base + '.fls')).match(/^INPUT .+\.eps$/gim))) {
+      issues.push({ level: 'warning', message: `${basename(eps)} is missing or wrong in the PDF, because LaTeX cannot read EPS. Add it with the button in the Files panel, which makes a PDF of it.` })
+    }
   }
   const errors = issues.some(i => i.level === 'error')
   if (code !== 0 && !errors) issues.unshift({ level: 'error', message: 'The compiler stopped without naming a line. The full log has the details.' })

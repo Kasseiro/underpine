@@ -53,6 +53,9 @@ from the home page or from Settings.
   double-clicking the PDF
 - Errors and warnings that link to the line they come from
 - The last working PDF stays visible while you fix an error
+- Pictures as PNG, JPEG or PDF. When you add others in the Files panel they are
+  converted once, because LaTeX cannot read them: EPS to PDF, and SVG, WebP,
+  GIF, BMP and AVIF to PNG
 
 **References**
 - Browse, search, add and edit the entries in your `.bib` files. The rest of

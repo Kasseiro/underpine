@@ -2,6 +2,7 @@ import { ChevronRight, FilePlus, FolderPlus, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { FileEntry } from '../shared/types.ts'
 import { Ask, type Question } from './Dialog.tsx'
+import { asPng, needsConverting } from './pictures.ts'
 import { notices, report, useStore, type ProjectStore } from './store.ts'
 
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
@@ -27,7 +28,13 @@ export function Files({ store }: { store: ProjectStore }) {
   })
   const upload = (list: Iterable<File>, to: string) => store.change(async () => {
     // One file that cannot be added should not hold back the rest.
-    for (const file of list) await store.api.upload(join(to, file.name), file).catch(report)
+    for (const file of list) {
+      try {
+        const made = needsConverting(file.name) ? await asPng(file) : file
+        const { path } = await store.api.upload(join(to, made.name), made)
+        if (path !== join(to, file.name)) notices.show(`LaTeX cannot use ${file.name}, so it was added as ${path}.`)
+      } catch (e) { report(e) }
+    }
   })
 
   const choose = (f: FileEntry) => {
