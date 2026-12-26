@@ -1,0 +1,27 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+out/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Logs, editors, OS
+*.log
+.vscode/
+.idea/
+.DS_Store
+
+# LaTeX build files
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.run.xml
+*.synctex.gz
+*.toc
