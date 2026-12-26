@@ -4,14 +4,13 @@ import Fastify from 'fastify'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join, relative } from 'node:path'
-import type { ImportFile, Issue, OpenedProject, OpenView, ProjectConfig, ProjectEvent, Settings, Status } from '../shared/types.ts'
+import type { Issue, OpenedProject, OpenView, ProjectConfig, ProjectEvent, Settings, Status } from '../shared/types.ts'
 import { compile, findTools, forget, passDone, pdfPath, pdfToSource, pdfVersion, sourceToPdf, stopAfterPass, stopAll, stopCompile } from './compile.ts'
 import { epsToPdf } from './eps.ts'
 import * as files from './files.ts'
 import { HttpError } from './files.ts'
 import { sameKey } from './key.ts'
 import { lookup } from './lookup.ts'
-import { findPandoc, importMarkdown } from './markdown.ts'
 import { sandboxWorks } from './sandbox.ts'
 
 const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
@@ -58,7 +57,7 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_, data, done) => done(null, data))
 
   app.get('/api/status', async (): Promise<Status> => ({
-    tools: await findTools(), pandoc: !!await findPandoc(), sandbox: await sandboxWorks(), projectsFolder: files.folders.projects, templates: await files.listTemplates(), claudeCommand,
+    tools: await findTools(), sandbox: await sandboxWorks(), projectsFolder: files.folders.projects, templates: await files.listTemplates(), claudeCommand,
   }))
   app.get('/api/settings', files.readSettings)
   app.patch<{ Body: Partial<Settings> }>('/api/settings', { schema: { body: { type: 'object' } } }, r => files.changeSettings(r.body))
@@ -67,12 +66,6 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
   app.get('/api/projects', files.listProjects)
   app.post<{ Body: { name: string; template: string } }>('/api/projects', body({ name: string, template: string }), async r => {
     await files.createProject(r.body.name, r.body.template)
-    await forget(await files.projectRoot(r.body.name))
-    return { name: r.body.name }
-  })
-  const importFile = { type: 'object', properties: { name: string, data: string }, required: ['name', 'data'] }
-  app.post<{ Body: { name: string; files: ImportFile[] } }>('/api/import', body({ name: string, files: { type: 'array', maxItems: 500, items: importFile } }), async r => {
-    await importMarkdown(r.body.name, r.body.files)
     await forget(await files.projectRoot(r.body.name))
     return { name: r.body.name }
   })

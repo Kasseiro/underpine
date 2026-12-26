@@ -69,8 +69,6 @@ export interface Template { name: string; description?: string }
 
 export interface Status {
   tools: Record<'latexmk' | Engine | 'biber' | 'synctex', boolean>
-  /** Whether pandoc is there to import Markdown. */
-  pandoc: boolean
   /** Whether untrusted projects are compiled in a sandbox. */
   sandbox: boolean
   projectsFolder: string
@@ -78,9 +76,6 @@ export interface Status {
   /** Run once in a terminal, this connects Claude Code to the app. */
   claudeCommand: string
 }
-
-/** A file to import. The data is in base64. */
-export interface ImportFile { name: string; data: string }
 
 export interface PdfBox { page: number; x: number; y: number; width: number; height: number }
 

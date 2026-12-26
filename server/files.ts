@@ -51,7 +51,7 @@ async function writeAtomically(path: string, content: string | Buffer) {
 /** Names that Windows keeps for itself, or reads as something other than a file. */
 const reserved = (name: string) => windows && /[<>:"|?*]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)
 
-export function checkName(name: string) {
+function checkName(name: string) {
   if (reserved(name)) throw new HttpError(400, `Windows does not allow the name “${name}”.`)
   if (!name || name !== name.trim() || name.startsWith('.') || /[/\\\0-\x1f]/.test(name) || name.length > 120) {
     throw new HttpError(400, 'Names cannot be empty, start with a dot, or contain slashes.')
