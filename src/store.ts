@@ -162,6 +162,7 @@ export class ProjectStore extends Observable {
   private count = 0
   private analysis = new Analysis()
   private edits = 0
+  private compiledEdits = 0
   private cache: { edits: number; library?: Library; outline?: Heading[]; packageSources?: string } = { edits: -1 }
 
   constructor(name: string) {
@@ -390,10 +391,11 @@ export class ProjectStore extends Observable {
     if (this.active && this.ready) this.compileTimer = setTimeout(() => void this.compile(), delay)
   }
 
-  async compile() {
+  async compile(onlyIfChanged = false) {
     clearTimeout(this.compileTimer)
     if (!this.ready) return
     if (this.compiling) {
+      if (onlyIfChanged && this.edits === this.compiledEdits) return
       // Newer edits matter more than settling the references of older ones.
       if (!this.again) void this.api.stop('after pass').catch(() => {})
       this.again = true
@@ -401,6 +403,7 @@ export class ProjectStore extends Observable {
     }
     this.compiling = true
     this.errorsKnown = false
+    this.compiledEdits = this.edits
     this.changed()
     try {
       await this.saveAll()
