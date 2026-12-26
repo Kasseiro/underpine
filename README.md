@@ -31,6 +31,9 @@ Open the link it prints. It holds a private key, and there is a new one each tim
 you start Underpine. Projects are kept in `~/Underpine`. To open
 existing work, copy its folder there.
 
+A short tour starts the first time and shows what is where. You can take it again
+from the home page or from Settings.
+
 ## What it does
 
 **Writing**

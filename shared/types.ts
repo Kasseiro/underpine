@@ -39,6 +39,8 @@ export interface Settings {
   closeBrackets: boolean
   autoCompile: boolean
   snippets: Snippet[]
+  /** Whether the tour has started once, so that it only starts by itself the first time. */
+  tourSeen: boolean
 }
 
 export const defaultSettings: Settings = {
@@ -58,6 +60,7 @@ export const defaultSettings: Settings = {
     { trigger: 'tab', body: '\\begin{table}[htbp]\n  \\centering\n  \\caption{${caption}}\n  \\label{tab:${label}}\n  \\begin{tabular}{ll}\n    ${cells}\n  \\end{tabular}\n\\end{table}' },
     { trigger: 'eq', body: '\\begin{equation}\n  \\label{eq:${label}}\n  ${formula}\n\\end{equation}' },
   ],
+  tourSeen: false,
 }
 
 export interface Status {

@@ -7,6 +7,7 @@ import { objectUrl } from './api.ts'
 import { keyHeader } from './key.ts'
 import { Problems } from './Problems.tsx'
 import { report, useStore, type ProjectStore } from './store.ts'
+import { tour } from './Tour.tsx'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 type Viewer = import('pdfjs-dist/web/pdf_viewer.mjs').PDFViewer
@@ -18,7 +19,9 @@ export function PdfView({ store }: { store: ProjectStore }) {
   const [ready, setReady] = useState(false)
   const [page, setPage] = useState({ now: 1, of: 0 })
   const [scale, setScale] = useState(1)
-  const [showProblems, setShowProblems] = useState(false)
+  const [ownProblems, setShowProblems] = useState(false)
+  const { stage } = useStore(tour)
+  const showProblems = ownProblems || !!stage?.problems
   const hadErrors = useRef(false)
   /** Where to scroll once the pages exist; kept while a newer PDF replaces one still loading. */
   const wanted = useRef<{ top: number; left: number; scale: string } | null>(null)

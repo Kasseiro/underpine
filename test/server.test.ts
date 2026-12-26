@@ -107,6 +107,12 @@ describe('files', () => {
     expect(now).toMatchObject({ fontSize: 18, lineHeight: 1.9 })
     expect(now.trusted).toBeUndefined()
   })
+  it('remembers that the tour has been seen', async () => {
+    expect((await call('GET', '/api/settings')).json().tourSeen).toBe(false)
+    await call('PATCH', '/api/settings', { tourSeen: true })
+    await call('PATCH', '/api/settings', { fontSize: 14 })
+    expect((await call('GET', '/api/settings')).json().tourSeen).toBe(true)
+  })
   it('moves deleted files to the trash and never replaces a file', async () => {
     await call('POST', '/api/projects/Paper/files', { path: 'b.tex', kind: 'file' })
     expect((await call('POST', '/api/projects/Paper/files', { path: 'b.tex', kind: 'file' })).statusCode).toBe(409)

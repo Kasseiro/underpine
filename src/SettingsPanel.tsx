@@ -3,6 +3,7 @@ import type { Engine, Settings } from '../shared/types.ts'
 import { ClaudeCode } from './ClaudeCode.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Observable, settings, useStore, type ProjectStore } from './store.ts'
+import { tour } from './Tour.tsx'
 
 const fonts: [string, string][] = [['JetBrains Mono Variable', 'JetBrains Mono'], ['Geist Mono Variable', 'Geist Mono'], ['monospace', 'System monospace'], ['Geist Variable', 'Geist (proportional)']]
 
@@ -70,6 +71,10 @@ export function SettingsPanel({ store, onClose }: { store?: ProjectStore; onClos
           {s.snippets.some(x => x.trigger === trigger) && <p role="alert" className="bad">There is already a snippet called {trigger}.</p>}
         </section>
         <ClaudeCode />
+        <section>
+          <h3>Help</h3>
+          <div className="setting"><span>Tour of the app<small>Shows what is where. Your files and layout stay as they are.</small></span><button className="button" onClick={() => { onClose(); tour.start() }}>Take the tour</button></div>
+        </section>
       </div>
     </Dialog>
   )

@@ -11,6 +11,8 @@ import { References } from './References.tsx'
 import { Search } from './Search.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
 import { projectStore, report, useStore } from './store.ts'
+import { exampleProject } from './tourSteps.ts'
+import { tour } from './Tour.tsx'
 
 type Panel = 'files' | 'search' | 'references'
 type Layout = 'both' | 'source' | 'pdf'
@@ -36,14 +38,24 @@ function Picture({ url, name }: { url: string; name: string }) {
 
 export function Workspace({ name, status, dark }: { name: string; status: Status; dark: boolean }) {
   const store = useStore(useMemo(() => projectStore(name), [name]))
-  const [panel, setPanel] = useState<Panel | null>('files')
-  const [layout, setLayout] = useState<Layout>('both')
+  const { stage } = useStore(tour)
+  const [ownPanel, setPanel] = useState<Panel | null>('files')
+  const [ownLayout, setLayout] = useState<Layout>('both')
+  const panel = stage?.panel ?? ownPanel
+  const layout = stage ? 'both' : ownLayout
   const [showSettings, setShowSettings] = useState(false)
   const [side, setSide] = useState(() => remembered('underpine.side', 264))
   const [split, setSplit] = useState(() => remembered('underpine.split', 50))
   const main = useRef<HTMLDivElement>(null)
 
   useEffect(() => { document.title = `${name} – Underpine`; store.canCompile = status.tools.latexmk; return store.start() }, [store])
+  useEffect(() => {
+    if (store.loadError) tour.end()
+    if (!store.loaded) return
+    tour.arrive('project')
+    // So that there is a PDF to look at by the time the tour gets to it.
+    if (tour.step && name === exampleProject && !store.pdfVersion) void store.compile()
+  }, [store.loaded, store.loadError])
   useEffect(() => { localStorage.setItem('underpine.side', String(side)); localStorage.setItem('underpine.split', String(split)) }, [side, split])
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
