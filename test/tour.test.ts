@@ -9,7 +9,7 @@ describe('route', () => {
     expect(route('home')).toHaveLength(steps.length)
   })
   it('stays short', () => {
-    expect(steps.length).toBeLessThanOrEqual(14)
+    expect(steps.length).toBeLessThanOrEqual(15)
     for (const s of steps) for (const canCompile of [true, false]) expect(s.text(canCompile).length, s.id).toBeLessThan(240)
   })
 })

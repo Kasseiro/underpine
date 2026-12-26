@@ -79,9 +79,10 @@ from the home page or from Settings.
 
 Underpine has a small [MCP](https://modelcontextprotocol.io) server, so
 [Claude Code](https://claude.com/claude-code) can work on your documents with your
-own Claude plan. Settings shows the command that connects it, which you run once in
-a terminal. Then keep Underpine open, start `claude` in a project's folder, and ask
-for things such as "shorten the paragraph I selected" or "fix the errors".
+own Claude plan. The Claude Code button at the top of a project shows the command
+that connects it, which you run once in a terminal, and the one that starts it for
+that project. Then keep Underpine open and ask for things such as "shorten the
+paragraph I selected" or "fix the errors".
 
 Claude edits your files itself, and you see each change at once. Through Underpine
 it can see what you have selected, compile and read the errors, search and check

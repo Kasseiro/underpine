@@ -63,6 +63,10 @@ export const steps: Step[] = [
     text: () => 'Search the LaTeX guide for what you want, such as “bold” or “not equal”. It explains commands, symbols, packages and errors, and can insert an example at the cursor.',
   },
   {
+    id: 'claude', place: 'project', title: 'Write together with Claude', target: '.top .claude',
+    text: () => 'Have a Claude plan? Connect Claude Code here, once. It can then edit your document while you watch, fix errors and add references. It is optional, and nothing is shared until you connect it.',
+  },
+  {
     id: 'layout', place: 'project', title: 'Make room', target: '[aria-label="Source only"], [aria-label="Source and PDF"], [aria-label="PDF only"]',
     text: () => 'Show only the source while drafting, or only the PDF while proofreading. In a wide window you can also drag the gap between them.',
   },

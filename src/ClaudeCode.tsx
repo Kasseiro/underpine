@@ -1,17 +1,34 @@
-import { useEffect, useState } from 'react'
-import { api } from './api.ts'
+import { useState } from 'react'
+import type { Status } from '../shared/types.ts'
+import { Dialog } from './Dialog.tsx'
 import { report } from './store.ts'
 
-export function ClaudeCode() {
-  const [command, setCommand] = useState('')
+function Command({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false)
-  useEffect(() => { api.status().then(s => setCommand(s.claudeCommand), report) }, [])
-  return (
-    <section>
-      <h3>Claude Code</h3>
-      <p className="note">Lets Claude Code see what you have selected, compile, and work with your references. Run this once in a terminal, then start claude in a project's folder. What Claude reads is sent to Anthropic.</p>
-      <code className="command">{command}</code>
-      <div className="inline"><button className="button" disabled={!command} onClick={() => navigator.clipboard.writeText(command).then(() => setCopied(true), report)}>{copied ? 'Copied' : 'Copy command'}</button></div>
-    </section>
-  )
+  return <>
+    <code className="command">{text}</code>
+    <button className="button" aria-label={label} onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), report)}>{copied ? 'Copied' : 'Copy'}</button>
+  </>
+}
+
+/** The button for the top of a screen, and the instructions behind it. */
+export function ClaudeCode({ status, project }: { status: Status; project?: string }) {
+  const [open, setOpen] = useState(false)
+  const folder = project && `${status.projectsFolder}/${project}`.replaceAll("'", "'\\''")
+  return <>
+    <button className="button claude" onClick={() => setOpen(true)}>Claude Code</button>
+    {open && <Dialog title="Work with Claude Code" onClose={() => setOpen(false)}>
+      <div className="connect">
+        <p>Claude can edit your document while you watch, see what you have selected, compile and fix errors, and look after your references. It runs in a terminal on your own Claude plan.</p>
+        <ol>
+          <li><h3>Connect it, once</h3><p className="note">Install <a href="https://claude.com/claude-code" target="_blank" rel="noreferrer">Claude Code</a>, then run this in a terminal.</p><Command text={status.claudeCommand} label="Copy the command that connects it" /></li>
+          <li><h3>Start it in {project ? 'this project' : 'a project'}</h3>{folder
+            ? <><p className="note">Keep Underpine open next to it.</p><Command text={`cd '${folder}'\nclaude`} label="Copy the command that starts it" /></>
+            : <p className="note">Open a project and press Claude Code there to get the command for it.</p>}</li>
+          <li><h3>Ask for something</h3><ul><li>Shorten the paragraph I selected</li><li>Fix the errors</li><li>Add the paper with this DOI and cite it here</li></ul></li>
+        </ol>
+        <p className="note">What Claude reads is sent to Anthropic. Nothing is shared unless you connect it.</p>
+      </div>
+    </Dialog>}
+  </>
 }

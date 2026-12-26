@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { countWords } from '../shared/latex.ts'
 import { isImageFile, type Status } from '../shared/types.ts'
 import { objectUrl } from './api.ts'
+import { ClaudeCode } from './ClaudeCode.tsx'
 import { Editor } from './Editor.tsx'
 import { Files, Outline } from './Files.tsx'
 import { SetupNotice } from './Home.tsx'
@@ -89,6 +90,7 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
         <a className="icon" href="#/" aria-label="All projects" title="All projects"><ArrowLeft size={16} /></a>
         <h1>{name}</h1>
         <span className="space" />
+        <ClaudeCode status={status} project={name} />
         {view('source', 'Source only', FileText)}{view('both', 'Source and PDF', Columns2)}{view('pdf', 'PDF only', PanelRight)}
         <button className="icon" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Gear size={16} /></button>
       </header>
