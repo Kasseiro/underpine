@@ -2,9 +2,9 @@
 
 A LaTeX editor for academic writing that runs entirely on your own machine.
 
-Underpine is inspired by Overleaf: source on one side, the compiled PDF on the
-other, and good tools for handling sources. It leaves out the online part. There
-are no accounts and no cloud, and your projects are ordinary folders on disk.
+Source on one side, the compiled PDF on the other, and good tools for handling
+references. There are no accounts and no cloud, and your projects are ordinary
+folders on disk.
 
 > **Status:** just started. There is nothing to run yet.
 
@@ -34,6 +34,6 @@ are no accounts and no cloud, and your projects are ordinary folders on disk.
 
 Real-time collaboration, accounts, hosting and cloud sync.
 
----
+## Licence
 
-Underpine is an independent project and is not affiliated with Overleaf.
+[MIT](LICENSE)
