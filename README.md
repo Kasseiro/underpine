@@ -56,6 +56,7 @@ from the home page or from Settings.
 - Jump from a source line to the PDF with Ctrl+Alt+J, and back by
   double-clicking the PDF
 - Errors and warnings that link to the line they come from
+- Compiles as you write, or only when you press Ctrl+S: the Live switch decides
 - The last working PDF stays visible while you fix an error
 - Pictures as PNG, JPEG or PDF. When you add others in the Files panel they are
   converted once, because LaTeX cannot read them: EPS to PDF, and SVG, WebP,

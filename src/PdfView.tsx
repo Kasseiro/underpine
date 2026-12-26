@@ -6,13 +6,14 @@ import { useEffect, useRef, useState } from 'react'
 import { objectUrl } from './api.ts'
 import { keyHeader } from './key.ts'
 import { Problems } from './Problems.tsx'
-import { report, useStore, type ProjectStore } from './store.ts'
+import { report, settings, useStore, type ProjectStore } from './store.ts'
 import { tour } from './Tour.tsx'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 type Viewer = import('pdfjs-dist/web/pdf_viewer.mjs').PDFViewer
 
 export function PdfView({ store }: { store: ProjectStore }) {
+  const { autoCompile: live } = useStore(settings).value
   useStore(store)
   const container = useRef<HTMLDivElement>(null)
   const viewer = useRef<Viewer>(null)
@@ -150,6 +151,7 @@ export function PdfView({ store }: { store: ProjectStore }) {
           <span role="status" className={errors && !compiling ? 'bad' : ''}>{compiling ? 'Compiling…' : summary}</span>
           <ChevronDown size={14} className={showProblems ? 'turned' : ''} />
         </button>
+        <label className="check" title="Compile after every change. When this is off, press Ctrl+S or Compile."><input type="checkbox" checked={live} onChange={e => { settings.set({ autoCompile: e.target.checked }); if (e.target.checked) void store.compile() }} /> Live</label>
         {store.hasChapters && <label className="check" title="Much faster in long documents. Other chapters are left out of the PDF until you turn this off."><input type="checkbox" checked={store.chapterOnly} onChange={e => store.setChapterOnly(e.target.checked)} /> This chapter only</label>}
         <span className="space" />
         {pdfVersion && <>
