@@ -90,34 +90,44 @@ export function formula(name: string, text: string): string {
 }
 const extras = { '\\ensuremath': '#1', '\\num': '#1', '\\mathds': '\\mathbb{#1}', '\\mathbbm': '\\mathbb{#1}' }
 
+/** Milliseconds spent on maths since the browser last got a turn. Past the limit formulas stay source, so no document can freeze the editor. */
+let spent = 0
+const mostSpent = 1500
+
 /** Draws maths into `dom`, and returns what is wrong with it if it cannot. */
 function draw(dom: HTMLElement, tex: string, display: boolean, macros: Record<string, string>): string {
   if (tex.length > 10_000) return 'This formula is too long to show here.'
+  if (spent > mostSpent) return 'The formulas here take too long to show.'
+  if (!spent) setTimeout(() => { spent = 0 })
+  const start = performance.now()
   try {
     katex.render(tex, dom, { displayMode: display, throwOnError: true, trust: false, maxSize: 20, maxExpand: 300, strict: 'ignore', macros: { ...extras, ...macros } })
     return ''
   } catch (e) {
     dom.textContent = ''
     return (e as Error).message.replace(/^KaTeX parse error: /, '')
-  }
+  } finally { spent += performance.now() - start }
 }
 
 export class Maths extends WidgetType {
   source: string
+  /** Where the source begins, counted from where this stands. */
+  offset: number
   tex: string
   display: boolean
   macros: Record<string, string>
   /** Shown under the source while it is being edited. */
   preview: boolean
-  constructor(source: string, tex: string, display: boolean, macros: Record<string, string>, preview = false) {
+  constructor(source: string, offset: number, tex: string, display: boolean, macros: Record<string, string>, preview = false) {
     super()
     this.source = source
+    this.offset = offset
     this.tex = tex
     this.display = display
     this.macros = macros
     this.preview = preview
   }
-  eq(other: Maths) { return other.source === this.source && other.display === this.display && other.macros === this.macros && other.preview === this.preview }
+  eq(other: Maths) { return other.source === this.source && other.offset === this.offset && other.display === this.display && other.macros === this.macros && other.preview === this.preview }
   get estimatedHeight() { return this.display ? 34 + 22 * this.source.split('\\\\').length : -1 }
   toDOM(view: EditorView) {
     const dom = element(this.display ? 'div' : 'span', this.display ? 'vis-display' : 'vis-inline')
@@ -133,7 +143,7 @@ export class Maths extends WidgetType {
       const labels = [...this.source.matchAll(/\\label\s*\{([^{}]*)\}/g)].map(m => m[1])
       if (labels.length) dom.append(element('span', 'vis-label', labels.join(', ')))
     }
-    if (this.display) onPress(dom, () => putCursor(view, dom, this.preview ? 0 : this.source.trimEnd().length))
+    if (this.display) onPress(dom, () => putCursor(view, dom, this.offset + this.source.trimEnd().length))
     return dom
   }
   ignoreEvent(e: Event) { return this.display && e.type === 'mousedown' }
@@ -141,7 +151,7 @@ export class Maths extends WidgetType {
 
 /** Follows a width such as `0.8\linewidth` or `6cm`, as part of the column. */
 export function widthOf(options: string): string {
-  const m = /(?:^|,)\s*width\s*=\s*([\d.]*)\s*(\\(?:linewidth|textwidth|columnwidth)|cm|mm|in|pt|em)/.exec(options)
+  const m = /(?:^|,)\s*width\s*=\s*(?:([\d.]+)\s*)?(\\(?:linewidth|textwidth|columnwidth)|cm|mm|in|pt|em)/.exec(options)
   if (!m) return ''
   const n = Number(m[1] || 1)
   if (!Number.isFinite(n) || n <= 0) return ''
@@ -158,7 +168,7 @@ export class Picture extends WidgetType {
     this.width = widthOf(options)
     this.found = found
   }
-  eq(other: Picture) { return other.name === this.name && other.width === this.width && other.found?.path === this.found?.path }
+  eq(other: Picture) { return other.name === this.name && other.width === this.width && other.found?.url === this.found?.url }
   get estimatedHeight() { return this.found ? 220 : -1 }
   toDOM(view: EditorView) {
     const dom = element('span', 'vis-picture')
@@ -228,6 +238,8 @@ export function render(source: string, nodes: Node[], from: number, to: number, 
 }
 
 const mostRows = 200
+const mostCells = 50
+const longestCell = 2000
 export class Table extends WidgetType {
   source: string
   context: Context
@@ -249,13 +261,15 @@ export class Table extends WidgetType {
     const head = rows.findIndex((r, i) => i > 0 && r.ruled && r.cells.length > 0)
     for (const [i, row] of rows.slice(0, mostRows).entries()) {
       const tr = table.appendChild(element('tr', row.ruled ? 'ruled' : ''))
-      for (const cell of row.cells) {
+      for (const cell of row.cells.slice(0, mostCells)) {
         const td = tr.appendChild(element(i < head ? 'th' : 'td', ''))
         td.colSpan = cell.columns
         td.style.textAlign = cell.align === 'r' || cell.align === 'S' ? 'right' : cell.align === 'c' ? 'center' : 'left'
         td.dataset.at = String(cell.to)
-        render(cell.text, scanInline(cell.text), 0, cell.text.length, this.context, td)
+        if (cell.text.length > longestCell) td.textContent = `${cell.text.slice(0, longestCell)}…`
+        else render(cell.text, scanInline(cell.text), 0, cell.text.length, this.context, td)
       }
+      if (row.cells.length > mostCells) tr.append(element('td', 'vis-placeholder', `${row.cells.length - mostCells} more`))
     }
     if (!rows.some(r => r.cells.length)) dom.replaceChildren(element('span', 'vis-placeholder', 'Empty table'))
     if (rows.length > mostRows) dom.append(element('p', 'vis-placeholder', `${rows.length - mostRows} more rows`))

@@ -47,7 +47,7 @@ const set = (words: string) => new Set(words.split(/\s+/))
 export const lists = set('itemize enumerate description')
 const centred = set('center figure figure* table table* wrapfigure wraptable subfigure subtable')
 const quotes = set('quote quotation abstract verse')
-const statements = set('theorem lemma proposition corollary definition remark example proof claim conjecture assumption note')
+export const statements = set('theorem lemma proposition corollary definition remark example proof claim conjecture assumption note')
 const wrappers = set('minipage columns column multicols landscape flushleft flushright spacing singlespace onehalfspace doublespace titlepage subequations frame block alertblock exampleblock')
 const mathNames = set('equation align gather multline alignat flalign eqnarray displaymath math dmath')
 const tables = set('tabular tabular* tabularx tabulary longtable')
@@ -134,12 +134,11 @@ function extent(text: string, from: number, pairs: PairsOf, wholeText = false) {
           loose = true
         }
       } else if (next === 'v' || next === 'l') {
-        const m = test(/\\(?:verb\*?|lstinline(?:\[[^\]\n]*\])?)([^\sa-zA-Z*{[])/y, text, i)
+        const m = test(/\\(?:verb\*?|lstinline(?:\[[^\]\n]{0,300}\])?)([^\sa-zA-Z*{[])/y, text, i)
         if (m) {
           const at = i + m[0].length
           const end = text.indexOf(m[1], at)
-          const line = text.indexOf('\n', at)
-          if (end >= 0 && (line < 0 || end < line)) { closed.set(i - from, end + 1 - from); i = end; continue }
+          if (end >= 0 && !text.slice(at, end).includes('\n')) { closed.set(i - from, end + 1 - from); i = end; continue }
         }
       } else if (next === 'u' || next === 'h' || next === 'n') {
         // Addresses may hold % and # as they are.
@@ -165,6 +164,7 @@ function extent(text: string, from: number, pairs: PairsOf, wholeText = false) {
 }
 
 const deepest = 40
+const mostFrames = 100
 
 class Reader {
   nodes: Node[] = []
@@ -285,12 +285,12 @@ class Reader {
     return -1
   }
   private closing(i: number, limit: number, mark: string): number {
-    if (this.missing.has(mark)) return -1
+    if (this.missing.has(mark + limit)) return -1
     const { s } = this
     const pattern = /%[^\n]*|\\[\s\S]/g
     pattern.lastIndex = i
     for (let m; (m = pattern.exec(s)) && m.index < limit; ) if (m[0][0] === '\\' && s.startsWith(mark, m.index)) return m.index
-    if (limit === s.length) this.missing.add(mark)
+    this.missing.add(mark + limit)
     return -1
   }
   private maths(from: number, start: number, end: number, to: number, display: boolean, name = ''): number {
@@ -358,7 +358,7 @@ class Reader {
     if (name === 'end') return depth ? this.unknown(i, after, limit) : this.end(i)
     const verb = this.closed.get(i)
     if (verb !== undefined && /^(verb|lstinline)$/.test(name)) {
-      const open = test(/\\(?:verb\*?|lstinline(?:\[[^\]\n]*\])?)./y, s, i)![0].length
+      const open = test(/\\(?:verb\*?|lstinline(?:\[[^\]\n]{0,300}\])?)./y, s, i)![0].length
       return this.inline('code', i, verb, { text: s.slice(i + open, verb - 1) })
     }
 
@@ -419,8 +419,10 @@ class Reader {
     }
     const accent = test(/\\[cvuHkr](?:\s*\{\\?[a-zA-Z]\}|[ \t]+[a-zA-Z](?![a-zA-Z]))/y, s, i)
     if (accent) return this.inline('char', i, i + accent[0].length, { text: plain(accent[0]) })
-    if (name === 'today') return this.inline('char', i, after + (s.startsWith('{}', after) ? 2 : 0), { name })
-    if (Object.hasOwn(symbols, name)) return this.inline('char', i, after + test(/(?:\{\}|[ \t]+)?/y, s, after)![0].length, { text: symbols[name] })
+    // These take no star, so one after them is text.
+    const bare = i + 1 + name.length
+    if (name === 'today') return this.inline('char', i, bare + (s.startsWith('{}', bare) ? 2 : 0), { name })
+    if (Object.hasOwn(symbols, name)) return this.inline('char', i, bare + test(/(?:\{\}|[ \t]+)?/y, s, bare)![0].length, { text: symbols[name] })
     return this.unknown(i, after, limit)
   }
 
@@ -469,6 +471,7 @@ class Reader {
       this.ended = true
       return to
     }
+    if (this.frames.length >= mostFrames) return this.add('source', i, after)
     this.setFrames(i, [...this.frames, { name, items: 0 }])
     const beamer = /^(frame|block|alertblock|exampleblock)$/.test(name)
     let to = after
@@ -528,9 +531,10 @@ class Reader {
       const [node] = this.nodes
       pattern.lastIndex = Math.max(pattern.lastIndex, to)
       if (node?.kind !== 'span') continue
-      const line = s.lastIndexOf('\n', m.index - 1) + 1
+      let line = m.index
+      while (line > 0 && /[ \t]/.test(s[line - 1])) line--
       const rest = test(/[ \t]*(?=\n)/y, s, to)
-      if (rest && !s.slice(line, m.index).trim()) {
+      if (rest && (line === 0 || s[line - 1] === '\n')) {
         node.lines = [line, to + rest[0].length]
         shown.push(node)
       }
@@ -575,18 +579,14 @@ function preamble(text: string): Chunk | 'open' | null {
 
 function shownLines(s: string, nodes: Node[], last: boolean): Chunk['lines'] {
   const lines: Chunk['lines'] = []
+  // Joins inside styled text count as well.
+  const joins: Node[] = []
+  const gather = (list: Node[]) => { for (const node of list) if (node.kind === 'join') joins.push(node); else gather(node.children) }
+  gather(nodes)
   let n = 0
   for (let at = 0; at < s.length || (last && at === s.length); ) {
-    while (n < nodes.length && nodes[n].to < at) n++
-    let hidden = false
-    // Joins inside styled text count as well.
-    const look = (list: Node[], i: number) => {
-      for (; i < list.length && list[i].from < at; i++) {
-        if (list[i].kind === 'join' && list[i].to >= at) hidden = true
-        else if (list[i].children.length && list[i].to >= at) look(list[i].children, 0)
-      }
-    }
-    look(nodes, n)
+    while (n < joins.length && joins[n].to < at) n++
+    const hidden = n < joins.length && joins[n].from < at
     const next = s.indexOf('\n', at)
     if (!hidden) lines.push({ at, blank: !s.slice(at, next < 0 ? s.length : next).trim() })
     if (next < 0) break
@@ -657,17 +657,19 @@ export function rescan(old: Scan | null, text: string, from: number, toA: number
 }
 
 /** The chunk that holds a position. */
-export function indexAt({ starts }: Scan, pos: number): number {
+export const indexAt = ({ starts }: Scan, pos: number): number => lastUpTo(starts, x => x, pos)
+/** The last of a sorted list that is not past a position, or the first. */
+export function lastUpTo<T>(list: T[], place: (item: T) => number, pos: number): number {
   let low = 0
-  let high = starts.length - 1
+  let high = list.length - 1
   while (low < high) {
     const middle = (low + high + 1) >> 1
-    if (starts[middle] <= pos) low = middle
+    if (place(list[middle]) <= pos) low = middle
     else high = middle - 1
   }
   return low
 }
-export const framesAt = (chunk: Chunk, at: number): Frame[] => chunk.frames.findLast(([from]) => from <= at)?.[1] ?? chunk.before
+export const framesAt = (chunk: Chunk, at: number): Frame[] => chunk.frames[lastUpTo(chunk.frames, f => f[0], at)]?.[1] ?? chunk.before
 
 /** Reads a piece of text on its own, such as a table cell. */
 export function scanInline(text: string): Node[] {
@@ -702,6 +704,8 @@ export function readTable(source: string): Row[] {
   let row: Row = { cells: [], ruled: false }
   let from = i
   let column = 0
+  /** Nothing has been typed in the cell so far. */
+  let isEmpty = true
   const finishCell = (to: number) => {
     let text = source.slice(from, to)
     const lead = /^\s*/.exec(text)![0].length
@@ -720,6 +724,7 @@ export function readTable(source: string): Row[] {
     }
     row.cells.push({ from: at, to: at + text.length, text, columns: span, align })
     column += span
+    isEmpty = true
   }
   const finishRow = () => { rows.push(row); row = { cells: [], ruled: false }; column = 0 }
   while (i < end) {
@@ -727,14 +732,13 @@ export function readTable(source: string): Row[] {
     if (c === '%') {
       const line = source.indexOf('\n', i)
       // Keep comments out of the cell when nothing has been typed in it yet.
-      const empty = !source.slice(from, i).trim()
       i = line < 0 ? end : line + 1
-      if (empty) from = i
-    } else if (c === '{') i = (closed.get(i) ?? i) + 1
+      if (isEmpty) from = i
+    } else if (c === '{') { i = (closed.get(i) ?? i) + 1; isEmpty = false }
     else if (c === '&') { finishCell(i); from = ++i }
     else if (c === '\\') {
-      const rule = test(/\\(?:hline|toprule|midrule|bottomrule|endhead|endfirsthead|endfoot|endlastfoot|addlinespace|cline|cmidrule)(?![a-zA-Z])(?:\([^)]*\))?(?:\[[^\]]*\])?(?:\([^)]*\))?(?:\{[^{}]*\})?/y, source, i)
-      if (rule && !source.slice(from, i).trim()) {
+      const rule = test(/\\(?:hline|toprule|midrule|bottomrule|endhead|endfirsthead|endfoot|endlastfoot|addlinespace|cline|cmidrule)(?![a-zA-Z])(?:\([^)]{0,99}\))?(?:\[[^\]]{0,99}\])?(?:\([^)]{0,99}\))?(?:\{[^{}]*\})?/y, source, i)
+      if (rule && isEmpty) {
         if (!/\\(end|add|c)/.test(rule[0])) row.ruled = true
         from = i += rule[0].length
       } else if (source[i + 1] === '\\') {
@@ -742,8 +746,8 @@ export function readTable(source: string): Row[] {
         finishRow()
         i += test(/\\\\\*?(?:\[[^\]\n]*\])?/y, source, i)![0].length
         from = i
-      } else i = closed.get(i) ?? i + 2
-    } else i++
+      } else { i = closed.get(i) ?? i + 2; isEmpty = false }
+    } else { if (!/\s/.test(c)) isEmpty = false; i++ }
   }
   if (row.cells.length || source.slice(from, end).trim()) { finishCell(end); finishRow() } else if (row.ruled) finishRow()
   return rows

@@ -128,12 +128,19 @@ const onScreen = ViewPlugin.fromClass(class {
   }
 }, { decorations: v => v.inline })
 
+/** Vim calls its deletions typing, so a change is judged by what it does. */
+export function onlyRemoves(tr: Transaction): boolean {
+  let removes = true
+  tr.changes.iterChanges((_a, _b, _c, _d, inserted) => { if (inserted.length) removes = false })
+  return removes
+}
 /**
- * A deletion that would take part of something shown as a whole first shows its source instead.
- * Without this, deleting a word or a line from outside could leave half a command behind.
+ * A change that would take part of something shown as a whole first shows its source instead. Without this, deleting a
+ * word or a line from outside could leave half a command behind. Typing over a selection is safe, as that shows what it
+ * cuts, and so is whatever comes with `filter: false`: undo, changes on disk and the commands of this editor.
  */
 const guard = EditorState.transactionFilter.of((tr: Transaction): TransactionSpec | readonly TransactionSpec[] => {
-  if (!tr.docChanged || !tr.isUserEvent('delete') || tr.startState.selection.ranges.some(r => !r.empty)) return tr
+  if (!tr.docChanged || (tr.isUserEvent('input') && !onlyRemoves(tr))) return tr
   const { blocks } = tr.startState.field(visualField)
   let at = -1
   let isSetup = false
@@ -146,7 +153,7 @@ const guard = EditorState.transactionFilter.of((tr: Transaction): TransactionSpe
       if (!hidden || at >= 0) return
       const first = a - hidden.before
       const last = b + hidden.after
-      if (first < to && last > from && !(from <= first && to >= last)) {
+      if (a < to && b > from && !(from <= first && to >= last)) {
         at = tr.startState.selection.main.head <= first ? first : last
         isSetup = !!hidden.setup
         return false
@@ -160,7 +167,8 @@ const guard = EditorState.transactionFilter.of((tr: Transaction): TransactionSpe
 /** Before a bullet and after it look the same, so the cursor only stops after it. The same goes for hidden indentation. */
 const settle = EditorState.transactionFilter.of(tr => {
   if (tr.docChanged || !tr.selection) return tr
-  const { atoms } = tr.startState.field(visualField)
+  const { atoms, scan: s, setupOpen } = tr.startState.field(visualField)
+  const isFolded = !(tr.effects.find(e => e.is(openSetup))?.value ?? setupOpen)
   let isChanged = false
   const ranges = tr.selection.ranges.map((r, i) => {
     let { head } = r
@@ -170,6 +178,12 @@ const settle = EditorState.transactionFilter.of(tr => {
       head = isLeaving && from > 0 ? from - 1 : to
       return false
     })
+    // Text typed at the edge of the folded preamble would become part of it.
+    if (isFolded && s.chunks[0].length >= head) for (const { kind, from, to } of s.chunks[0].nodes) {
+      if (kind !== 'setup' || (head !== from && head !== to)) continue
+      const old = tr.startState.selection.ranges[i]?.head ?? 0
+      head = old > to && from > 0 ? from - 1 : Math.min(to + 1, tr.startState.doc.length)
+    }
     if (head === r.head) return r
     isChanged = true
     return r.empty ? EditorSelection.cursor(head) : EditorSelection.range(r.anchor, head)

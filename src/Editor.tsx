@@ -134,6 +134,8 @@ export function Editor({ store, dark, visual }: { store: ProjectStore; dark: boo
     const { from, to } = v.state.selection.main
     return { path: shown.current, fromLine: v.state.doc.lineAt(from).number, toLine: v.state.doc.lineAt(to).number, text: v.state.sliceDoc(from, to) }
   })
+  /** A cursor that was never moved starts in the text rather than before the preamble. */
+  const intoText = (v: EditorView) => { if (shownVisual && v.state.selection.main.head === 0) v.dispatch({ selection: { anchor: shownVisual.startOf(v.state) } }) }
   const modeExtension = () => shownVisual?.visual(store) ?? []
 
   const newState = (doc: string) => EditorState.create({
@@ -204,6 +206,7 @@ export function Editor({ store, dark, visual }: { store: ProjectStore; dark: boo
       shown.current = path
       v.setState(kept?.state ?? newState(content))
       v.dispatch({ effects: [look.reconfigure(appearance()), keys.reconfigure(loadedKeys.current), ...(kept ? [mode.reconfigure(modeExtension())] : [])] })
+      intoText(v)
       if (kept) requestAnimationFrame(() => { v.scrollDOM.scrollTop = kept.scroll })
       store.cursor.line = v.state.doc.lineAt(v.state.selection.main.head).number
       store.cursor.changed()
@@ -216,7 +219,7 @@ export function Editor({ store, dark, visual }: { store: ProjectStore; dark: boo
       while (start < doc.length && start < content.length && doc[start] === content[start]) start++
       let end = 0
       while (end < doc.length - start && end < content.length - start && doc[doc.length - 1 - end] === content[content.length - 1 - end]) end++
-      v.dispatch({ changes: { from: start, to: doc.length - end, insert: content.slice(start, content.length - end) }, annotations: [fromStore.of(true), isolateHistory.of('full')] })
+      v.dispatch({ changes: { from: start, to: doc.length - end, insert: content.slice(start, content.length - end) }, annotations: [fromStore.of(true), isolateHistory.of('full')], filter: false })
     }
   }, [path, content, store.moves])
 
@@ -239,6 +242,7 @@ export function Editor({ store, dark, visual }: { store: ProjectStore; dark: boo
     // Both views show the same place, although lines have other heights in each.
     const top = v.scrollDOM.scrollTop > 40 ? v.lineBlockAtHeight(v.scrollDOM.scrollTop).from : null
     v.dispatch({ effects: [mode.reconfigure(modeExtension()), look.reconfigure(appearance())] })
+    intoText(v)
     if (top !== null) v.dispatch({ effects: EditorView.scrollIntoView(top, { y: 'start', yMargin: 0 }) })
   }, [visual, module])
 

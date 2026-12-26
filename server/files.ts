@@ -83,7 +83,10 @@ export async function listFiles(root: string): Promise<FileEntry[]> {
       if (item.isDirectory()) {
         found.push({ path, kind: 'folder' })
         await walk(full)
-      } else if (item.isFile() || (item.isSymbolicLink() && await stat(full).then(s => s.isFile(), () => false))) found.push({ path, kind: 'file' })
+      } else if (item.isFile() || (item.isSymbolicLink() && await stat(full).then(s => s.isFile(), () => false))) {
+        const isPicture = /\.(pdf|png|jpe?g|gif|svg|webp)$/i.test(path)
+        found.push({ path, kind: 'file', ...(isPicture && { modified: (await stat(full).catch(() => null))?.mtimeMs }) })
+      }
     }
   }
   await walk(root)

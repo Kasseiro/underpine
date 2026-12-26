@@ -4,7 +4,7 @@ import type { EditorView } from '@codemirror/view'
 import { Bold, Image, Italic, Link, List, ListOrdered, Quote, Sigma, SquareSigma, Table } from 'lucide-react'
 import type { RefObject } from 'react'
 import { notices, Observable, useStore, type ProjectStore } from '../store.ts'
-import { blockPlace, framesOf, headingAt, inlineMath, isStyled, setHeading, toggleList, toggleStyle, type Command } from './commands.ts'
+import { addLink, blockPlace, framesOf, headingAt, inlineMath, isStyled, isText, setHeading, toggleList, toggleStyle, type Command } from './commands.ts'
 import { lists } from './scan.ts'
 
 /** What applies at the cursor. Kept apart so that typing redraws the toolbar only when this changes. */
@@ -20,26 +20,21 @@ export function noteState(state: EditorState) {
   queueMicrotask(() => here.changed())
 }
 
-const loads = (store: ProjectStore, name: string) => [...store.sources].some(([path, { content }]) => /\.(tex|ltx|sty|cls)$/i.test(path) && new RegExp(`\\\\(usepackage|RequirePackage)\\s*(\\[[^\\]]*\\])?\\s*\\{[^}]*\\b${name}\\b`).test(content))
+const loads = (store: ProjectStore, name: string) => [...store.sources].some(([path, { content }]) => /\.(tex|ltx|sty|cls)$/i.test(path) && new RegExp(`\\\\(usepackage|RequirePackage)\\s*(?:\\[[^\\]]{0,500}\\]\\s*)?\\{[^}]{0,500}\\b${name}\\b`).test(content))
 function needs(store: ProjectStore, name: string) {
   if (!loads(store, name) && !/\\documentclass[^{]*\{beamer\}/.test(store.content(store.config.mainFile) ?? '')) notices.show(`This needs \\usepackage{${name}} in the document setup.`)
 }
 
 /** Puts a snippet at the cursor or, for a block, on lines of its own. Tab goes from field to field. */
-function insertBlock(view: EditorView, body: string) {
+function insertBlock(view: EditorView, body: string): boolean {
   const at = blockPlace(view.state)
   if (at) snippet(at.before + body + at.after)(view, null, at.from, at.from)
-}
-export function insertLink(view: EditorView) {
-  const { from, to } = view.state.selection.main
-  const text = view.state.sliceDoc(from, to)
-  if (/\n[ \t]*\n/.test(text)) return
-  const insert = `\\href{https://}{${text}}`
-  view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + '\\href{https://'.length }, userEvent: 'input' })
+  return !!at
 }
 function insertCitation(view: EditorView, store: ProjectStore) {
   const command = loads(store, 'biblatex') ? 'autocite' : loads(store, 'natbib') ? 'citep' : 'cite'
   const { to } = view.state.selection.main
+  if (!isText(view.state, to)) return
   view.dispatch({ changes: { from: to, insert: `\\${command}{}` }, selection: { anchor: to + command.length + 2 }, userEvent: 'input' })
   startCompletion(view)
 }
@@ -64,12 +59,12 @@ export function Toolbar({ view, store }: { view: RefObject<EditorView | null>; s
       {button('Numbered list', 'Ctrl+Shift+7', ListOrdered, command(toggleList('enumerate')), list === 'enumerate')}
       <i />
       {button('Maths in the text', 'Ctrl+Alt+M', Sigma, command(inlineMath))}
-      {button('Maths on its own line', '', SquareSigma, act(v => insertBlock(v, '\\[\n  ${}\n\\]')))}
+      {button('Maths on its own line', '', SquareSigma, act(v => void insertBlock(v, '\\[\n  ${}\n\\]')))}
       <i />
-      {button('Link', 'Ctrl+K', Link, act(v => { insertLink(v); needs(store, 'hyperref') }))}
+      {button('Link', 'Ctrl+K', Link, act(v => { const change = addLink(v.state); if (change) { v.dispatch(change); needs(store, 'hyperref') } }))}
       {button('Citation', '', Quote, act(v => insertCitation(v, store)))}
-      {button('Figure', '', Image, act(v => { insertBlock(v, figure); needs(store, 'graphicx'); startCompletion(v) }))}
-      {button('Table', '', Table, act(v => insertBlock(v, table(loads(store, 'booktabs') ? ['toprule', 'midrule', 'bottomrule'] : ['hline', 'hline', 'hline']))))}
+      {button('Figure', '', Image, act(v => { if (insertBlock(v, figure)) { needs(store, 'graphicx'); startCompletion(v) } }))}
+      {button('Table', '', Table, act(v => void insertBlock(v, table(loads(store, 'booktabs') ? ['toprule', 'midrule', 'bottomrule'] : ['hline', 'hline', 'hline']))))}
     </div>
   )
 }

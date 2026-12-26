@@ -1,6 +1,6 @@
-import { ChangeSet, EditorSelection, type ChangeSpec, type EditorState, type TransactionSpec } from '@codemirror/state'
+import { EditorSelection, type ChangeSpec, type EditorState, type TransactionSpec } from '@codemirror/state'
 import { visualField } from './field.ts'
-import { framesAt, headings, indexAt, lists, type Node, type Scan } from './scan.ts'
+import { framesAt, headings, indexAt, lists, readTable, scanInline, type Node, type Scan } from './scan.ts'
 
 /** What a command wants to change, or null when it does not apply. Kept apart from the editor so it can be tested. */
 export type Command = (state: EditorState) => TransactionSpec | null
@@ -16,26 +16,97 @@ export function pathAt(state: EditorState, from: number, to = from): Placed[] {
   const found: Placed[] = []
   const i = indexAt(s, from)
   for (const n of s.starts[i] === from && i > 0 ? [i - 1, i] : [i]) {
-    const base = s.starts[n]
+    let base = s.starts[n]
     for (let nodes = s.chunks[n].nodes; ; ) {
       const node = nodes.find(x => x.kind !== 'join' && x.kind !== 'indent' && x.from + base <= from && x.to + base >= to)
       if (!node) break
       found.push(place(node, base))
       nodes = node.children
+      if (node.kind !== 'table' && node.kind !== 'source') continue
+      const cell = node.kind === 'table' ? cellAt(node, from - base, to - base) : argumentAt(state.sliceDoc(base + node.from, base + node.to), from - base - node.from, to - base - node.from)
+      if (!cell) break
+      nodes = scanInline(cell.text)
+      base += node.from + cell.from
     }
   }
   return found
 }
+/** The argument of a command this editor does not know, which may well be text. */
+function argumentAt(text: string, from: number, to: number) {
+  if (!/^\\[a-zA-Z]+\*?[[{]/.test(text) || /^\\(begin|end)\b/.test(text)) return undefined
+  let [depth, start] = [0, 0]
+  for (const { 0: m, index } of text.matchAll(/\\[\s\S]|[{}]/g)) {
+    if (m === '{' && depth++ === 0) start = index + 1
+    else if (m === '}' && --depth === 0 && from >= start && to <= index) return { from: start, text: text.slice(start, index) }
+  }
+}
+const cellAt = (table: Node, from: number, to: number) => readTable(table.text).flatMap(r => r.cells).find(c => from >= table.from + c.from && to <= table.from + c.to)
 export function framesOf(state: EditorState, pos: number) {
   const s = scanOf(state)
   const i = indexAt(s, pos)
   return framesAt(s.chunks[i], pos - s.starts[i])
 }
 
-const blocks = new Set(['item', 'begin', 'end', 'setup', 'table', 'image', 'comment', 'verbatim', 'input', 'note', 'label', 'break'])
-const isHolder = (node: Node) => node.name === 'heading' || /^(caption|title|subtitle|author|date|frame|term)$/.test(node.name)
+/** Styles that can end and start again on the other side of a paragraph break. */
+const splittable = /^(bold|italic|mono|caps|underline|plain)$/
+const ownMarkup = new RegExp(String.raw`%([^\n]*)|\\href\{https://\}|\\(?:begin|end)\s*\{(?:itemize|enumerate|description)\}(?:\[[^\]\n]{0,500}\])?|\\(?:item|textbf|textit|textsl|emph|texttt|textsc|underline|uline|textrm|textnormal|textup|mbox|text|${headings.join('|')})(?![a-zA-Z])\*?|\\([a-zA-Z]+|[\s\S])|[\s{}$[\]]`, 'g')
+/** What the user wrote, without spaces and without the markup that the commands here add and take away. */
+const essence = (text: string) => text.replace(ownMarkup, (_, comment?: string, command?: string) => (comment !== undefined ? `\u0001${comment.trim()}\u0002` : command && !/[()]/.test(command) ? `\\${command}\u0003` : ''))
+/** How many paragraphs have braces or dollar signs without a partner, and how many lists are left open. */
+function flaws(text: string): { paragraphs: number; lists: number } {
+  let [paragraphs, open, depth, dollars, isBad] = [0, 0, 0, 0, false]
+  for (const [m] of `${text}\n\n`.matchAll(/%[^\n]*|\\(?:begin|end)\s*\{(?:itemize|enumerate|description)\}|\\[\s\S]|[{}$]|\n(?=[ \t]*\n)/g)) {
+    if (m.length > 2 && m[0] === '\\') open += m[1] === 'b' ? 1 : -1
+    else if (m === '{') depth++
+    else if (m === '}') isBad = --depth < 0 || isBad
+    else if (m === '$') dollars++
+    else if (m === '\n') { if (isBad || depth || dollars % 2) paragraphs++; [depth, dollars, isBad] = [0, 0, false] }
+  }
+  return { paragraphs, lists: open }
+}
 
-/** The pieces of running text in a range. Styling never crosses paragraphs, items or headings. */
+/**
+ * The rule for every command: whatever the user wrote is still there afterwards, in the same order, and nothing is left
+ * half open. A change that breaks it gives `refused` instead.
+ */
+const safely = (command: Command, refused: TransactionSpec | null = null): Command => state => {
+  const spec = command(state)
+  if (!spec?.changes) return spec
+  const changes = state.changes(spec.changes)
+  const s = scanOf(state)
+  let [from, to] = [state.doc.length, 0]
+  changes.iterChangedRanges((a, b) => { from = Math.min(from, a); to = Math.max(to, b) })
+  from = s.starts[Math.max(0, indexAt(s, from) - 1)]
+  const last = indexAt(s, to) + 1
+  to = s.starts[last] ?? state.doc.length
+  const before = state.sliceDoc(from, to)
+  const after = changes.apply(state.doc).sliceString(from, changes.newLength - (state.doc.length - to))
+  const [was, is] = [flaws(before), flaws(after)]
+  if (essence(before) !== essence(after) || is.paragraphs > was.paragraphs || is.lists !== was.lists) return refused
+  return { ...spec, changes, filter: false }
+}
+
+/** Whether a position is in a list that has no item yet, where LaTeX allows no text. */
+export function beforeItems(state: EditorState, pos: number): boolean {
+  // Right at an item it already counts.
+  const frame = framesOf(state, state.sliceDoc(pos, pos + 5) === '\\item' ? Math.max(0, pos - 1) : pos).at(-1)
+  return !!frame && lists.has(frame.name) && !frame.items
+}
+/** Whether commands may put something in at a position: not in the preamble, a comment, or anything shown as source. */
+export const isText = (state: EditorState, pos = state.selection.main.head) => !beforeItems(state, pos) && pathAt(state, pos).every(({ node, from, to, start }) => {
+  if (node.kind === 'setup' || node.kind === 'verbatim') return false
+  if (node.kind === 'comment') return pos === from
+  if (pos <= from || pos >= to) return true
+  if (node.kind === 'span') return pos >= start
+  if (node.kind === 'table') return !!cellAt(node, node.from + pos - from, node.from + pos - from)
+  return node.kind === 'source' && !!argumentAt(state.sliceDoc(from, to), pos - from, pos - from)
+})
+
+const blocks = new Set(['item', 'begin', 'end', 'setup', 'table', 'image', 'comment', 'verbatim', 'code', 'input', 'note', 'label', 'break'])
+const isBlock = (node: Node) => blocks.has(node.kind) || (node.kind === 'math' && node.display) || (node.kind === 'source' && !!node.lines)
+const isHolder = (node: Node) => /^(heading|caption|title|subtitle|author|date|frame|term)$/.test(node.name) && node.kind === 'span'
+
+/** The pieces of running text in a range. Styling never crosses paragraphs, items, headings, comments or the edge of other styling. */
 function pieces(state: EditorState, from: number, to: number): { from: number; to: number }[] {
   const s = scanOf(state)
   const found: { from: number; to: number }[] = []
@@ -44,42 +115,48 @@ function pieces(state: EditorState, from: number, to: number): { from: number; t
     const lead = /^\s*/.exec(text)![0].length
     if (lead < text.length) found.push({ from: a + lead, to: a + text.trimEnd().length })
   }
-  for (let i = indexAt(s, from); i < s.chunks.length && s.starts[i] < to; i++) {
-    const base = s.starts[i]
-    let at = Math.max(from, base)
-    let stop = Math.min(to, base + s.chunks[i].length)
-    for (const node of s.chunks[i].nodes) {
+  const walk = (nodes: Node[], base: number, a: number, b: number) => {
+    let at = a
+    for (const node of nodes) {
       const n = place(node, base)
-      if (n.to <= at || n.from >= stop) continue
-      if (node.kind === 'span' && isHolder(node)) {
-        add(at, Math.min(stop, n.from))
-        if (Math.max(at, n.start) < Math.min(stop, n.end)) add(Math.max(at, n.start), Math.min(stop, n.end))
-        at = Math.max(at, n.to)
-      } else if (blocks.has(node.kind) || (node.kind === 'math' && node.display) || (node.kind === 'source' && node.lines)) {
-        add(at, Math.min(stop, n.from))
-        at = Math.max(at, n.to)
-      } else {
+      if (n.to <= at || n.from >= b || node.kind === 'join' || node.kind === 'indent') continue
+      const isCut = n.from < a || n.to > b
+      if (isBlock(node)) { add(at, n.from); at = n.to }
+      else if (node.kind === 'span' && (isCut || isHolder(node))) {
+        add(at, n.from)
+        if (Math.max(a, n.start) < Math.min(b, n.end)) walk(node.children, base, Math.max(a, n.start), Math.min(b, n.end))
+        at = n.to
+      } else if (isCut) {
         // Half a formula or half a command cannot be styled, so take all of it.
-        if (n.from < at && !(node.kind === 'span' && at >= n.start && stop <= n.end)) at = n.from
-        if (n.to > stop && !(node.kind === 'span' && at >= n.start && stop <= n.end)) stop = n.to
+        at = Math.min(at, n.from)
+        b = Math.max(b, n.to)
       }
     }
-    if (at < stop) add(at, stop)
+    if (at < b) add(at, b)
   }
+  for (let i = indexAt(s, from); i < s.chunks.length && s.starts[i] < to; i++) walk(s.chunks[i].nodes, s.starts[i], Math.max(from, s.starts[i]), Math.min(to, s.starts[i] + s.chunks[i].length))
   return found
+}
+/** The selection, when it is one stretch of running text and nothing in it would be cut. */
+export function onePiece(state: EditorState): { from: number; to: number } | null {
+  const { from, to, empty } = state.selection.main
+  if (empty) return isText(state) ? { from, to } : null
+  const all = pieces(state, from, to)
+  return all.length === 1 && all[0].from >= from && all[0].to <= to && !state.sliceDoc(from, all[0].from).trim() && !state.sliceDoc(all[0].to, to).trim() && isText(state, all[0].from) && isText(state, all[0].to) ? all[0] : null
 }
 
 function inside(state: EditorState, name: string, from: number, to: number): Placed | undefined {
   return pathAt(state, from, to).findLast(p => p.node.kind === 'span' && p.node.name === name)
 }
-function within(state: EditorState, name: string, from: number, to: number): Placed[] {
+/** The nodes that overlap a range, at any depth. */
+export function within(state: EditorState, from: number, to: number): Placed[] {
   const s = scanOf(state)
   const found: Placed[] = []
   const look = (nodes: Node[], base: number) => {
     for (const node of nodes) {
       const n = place(node, base)
       if (n.to <= from || n.from >= to) continue
-      if (node.kind === 'span' && node.name === name && n.from >= from && n.to <= to) found.push(n)
+      found.push(n)
       look(node.children, base)
     }
   }
@@ -87,91 +164,141 @@ function within(state: EditorState, name: string, from: number, to: number): Pla
   return found
 }
 
+export interface Half { from: number; to: number; name: string; side: 'open' | 'close' | 'whole'; gap: string }
+/** The markup in a range whose other half is outside it. `gap` is what separates it from text on the same line. */
+export function halves(state: EditorState, from: number, to: number): Half[] {
+  const found: Half[] = []
+  const open: Half[] = []
+  for (const { node, from: a, to: b, start, end } of within(state, from, to)) {
+    const [hasStart, hasEnd] = [a >= from && start <= to, end >= from && b <= to]
+    const isFrame = node.kind === 'span' && node.name === 'frame'
+    if (node.kind === 'begin' || (isFrame && a >= from && b <= to)) {
+      if (a >= from && b <= to) open.push({ from: a, to: b, name: node.kind === 'begin' ? node.name : node.options[0], side: 'whole', gap: '\n' })
+    } else if (node.kind === 'end' || (node.kind === 'source' && /^\\end\s*\{document\}/.test(state.sliceDoc(a, Math.min(b, a + 100))))) {
+      if (a < from || b > to) continue
+      const name = node.kind === 'end' ? node.name : 'document'
+      const partner = open.findLastIndex(h => h.name === name)
+      if (partner >= 0) open.splice(partner, 1)
+      else found.push({ from: a, to: b, name, side: 'whole', gap: '\n' })
+    } else if ((node.kind === 'table' || node.kind === 'verbatim' || node.kind === 'source') && node.text && hasEnd !== a >= from) {
+      const close = b - node.name.length - 6
+      const body = node.kind === 'table' ? a + (readTable(node.text)[0]?.cells[0]?.from ?? start - a) : start
+      if (a < from ? close >= from : body <= to) found.push({ from: a < from ? close : a, to: a < from ? b : body, name: node.name, side: 'whole', gap: '\n' })
+    } else if ((node.kind === 'span' || node.kind === 'math') && hasStart !== hasEnd) {
+      found.push({ from: hasStart ? a : end, to: hasStart ? start : b, name: node.name, side: hasStart ? 'open' : 'close', gap: !node.lines ? '' : node.kind === 'math' || isFrame ? '\n' : '\n\n' })
+    }
+  }
+  return [...found, ...open].sort((x, y) => x.from - y.from)
+}
+
 export const isStyled = (state: EditorState, name: string) => {
   const { from, to } = state.selection.main
-  const found = inside(state, name, from, to)
-  if (found) return true
+  if (inside(state, name, from, to)) return true
   if (from === to) return false
   const all = pieces(state, from, to)
   return all.length > 0 && all.every(p => inside(state, name, p.from, p.to))
 }
 
 /** Makes the selection bold and so on, or plain again when all of it already is. */
-export const toggleStyle = (name: 'bold' | 'italic'): Command => state => {
+export const toggleStyle = (name: 'bold' | 'italic'): Command => safely(state => {
   const open = name === 'bold' ? '\\textbf{' : '\\emph{'
   const { main } = state.selection
   if (main.empty) {
-    const found = inside(state, name, main.head, main.head)
-    if (!found) return { changes: { from: main.head, insert: open + '}' }, selection: { anchor: main.head + open.length }, userEvent: 'input' }
+    const { head } = main
+    const found = inside(state, name, head, head)
     // At the end of bold text the command stops it; elsewhere it takes the styling away.
-    if (found.start < found.end && main.head === found.end) return { selection: { anchor: found.to }, userEvent: 'select' }
-    if (main.head === found.to || main.head < found.start) return { changes: { from: main.head, insert: open + '}' }, selection: { anchor: main.head + open.length }, userEvent: 'input' }
-    return unwrap(state, [found])
+    if (found && found.start < found.end && head === found.end) return { selection: { anchor: found.to }, userEvent: 'select' }
+    if (found && head !== found.to && head >= found.start) return unwrap(state, found)
+    return isText(state) ? { changes: { from: head, insert: open + '}' }, selection: { anchor: head + open.length }, userEvent: 'input' } : null
   }
   const all = pieces(state, main.from, main.to)
   if (!all.length) return null
   const changes: ChangeSpec[] = []
-  if (all.every(p => inside(state, name, p.from, p.to))) {
-    for (const p of all) {
-      const { from, to, start, end } = inside(state, name, p.from, p.to)!
-      const first = p.from <= start || !state.sliceDoc(start, p.from).trim()
-      const last = p.to >= end || !state.sliceDoc(p.to, end).trim()
-      changes.push(first ? { from, to: start } : { from: p.from, insert: '}' }, last ? { from: end, to } : { from: p.to, insert: state.sliceDoc(from, start) })
+  const styled = all.map(p => inside(state, name, p.from, p.to))
+  if (styled.every(x => x !== undefined)) {
+    for (const span of styled.filter((x, i) => i === 0 || x.from !== styled[i - 1]!.from)) {
+      const own = all.filter((_, i) => styled[i]!.from === span.from)
+      let [from, to] = [own[0].from, own.at(-1)!.to]
+      // Other styling in between cannot be cut, so it goes along as a whole.
+      const base = span.from - span.node.from
+      for (const { kind, ...child } of span.node.children) {
+        if (kind === 'join' || kind === 'indent') continue
+        if (child.from + base < from && child.to + base > from) from = child.from + base
+        if (child.from + base < to && child.to + base > to) to = child.to + base
+      }
+      changes.push(state.sliceDoc(span.start, from).trim() ? { from, insert: '}' } : { from: span.from, to: span.start })
+      changes.push(state.sliceDoc(to, span.end).trim() ? { from: to, insert: state.sliceDoc(span.from, span.start) } : { from: span.end, to: span.to })
     }
   } else {
-    for (const p of all) {
-      if (inside(state, name, p.from, p.to)) continue
-      changes.push({ from: p.from, insert: open }, ...within(state, name, p.from, p.to).flatMap(n => [{ from: n.from, to: n.start }, { from: n.end, to: n.to }]), { from: p.to, insert: '}' })
-    }
+    all.forEach((p, i) => {
+      if (styled[i]) return
+      const inner = within(state, p.from, p.to).filter(n => n.node.kind === 'span' && n.node.name === name)
+      changes.push({ from: p.from, insert: open }, ...inner.flatMap(n => [{ from: n.from, to: n.start }, { from: n.end, to: n.to }]), { from: p.to, insert: '}' })
+    })
   }
   const set = state.changes(changes)
   // The selection keeps the same words, inside any new markup.
-  const [first, last] = [all[0], all.at(-1)!]
-  return { changes: set, selection: EditorSelection.single(set.mapPos(first.from, 1), Math.max(set.mapPos(first.from, 1), set.mapPos(last.to, -1))), userEvent: 'input' }
+  const from = set.mapPos(all[0].from, 1)
+  return { changes: set, selection: EditorSelection.single(from, Math.max(from, set.mapPos(all.at(-1)!.to, -1))), userEvent: 'input' }
+})
+
+function unwrap(state: EditorState, n: Placed): TransactionSpec {
+  const changes = state.changes([{ from: n.from, to: n.start }, { from: n.end, to: n.to }])
+  return { changes, selection: state.selection.map(changes), userEvent: 'input' }
 }
 
-function unwrap(state: EditorState, found: Placed[]): TransactionSpec {
-  const changes = state.changes(found.flatMap(n => [{ from: n.from, to: n.start }, { from: n.end, to: n.to }]))
-  return { changes, selection: state.selection.map(changes), userEvent: 'input' }
+const isBlankLine = (state: EditorState, number: number) => number < 1 || number > state.doc.lines || !state.doc.line(number).text.trim()
+/** The line breaks it takes to begin a paragraph at a position, or to end one there. */
+function gapBefore(state: EditorState, pos: number): string {
+  const line = state.doc.lineAt(pos)
+  return state.sliceDoc(line.from, pos).trim() ? '\n\n' : isBlankLine(state, line.number - 1) ? '' : '\n'
+}
+function gapAfter(state: EditorState, pos: number): string {
+  const line = state.doc.lineAt(pos)
+  return state.sliceDoc(pos, line.to).trim() ? '\n\n' : isBlankLine(state, line.number + 1) ? '' : '\n'
 }
 
 /** The paragraph a position is in, without the blank lines around it. */
 function paragraph(state: EditorState, pos: number): { from: number; to: number } {
   let first = state.doc.lineAt(pos)
   let last = first
-  const isBlank = (n: number) => !state.doc.line(n).text.trim()
   if (!first.text.trim()) return { from: first.from, to: first.to }
-  while (first.number > 1 && !isBlank(first.number - 1)) first = state.doc.line(first.number - 1)
-  while (last.number < state.doc.lines && !isBlank(last.number + 1)) last = state.doc.line(last.number + 1)
+  while (!isBlankLine(state, first.number - 1)) first = state.doc.line(first.number - 1)
+  while (!isBlankLine(state, last.number + 1)) last = state.doc.line(last.number + 1)
   return { from: first.from, to: last.to }
 }
+/** Whether a heading or a list can stand at a position. */
+const takesBlocks = (state: EditorState, pos: number) => isText(state, pos) && framesOf(state, pos).every(f => /^(multicols|landscape|spacing|titlepage|frame|block|column)$/.test(f.name))
 
 export const headingAt = (state: EditorState): string => {
   const found = pathAt(state, state.selection.main.head).find(p => p.node.name === 'heading')
   return found && headings.includes(found.node.options[0]) ? found.node.options[0] : ''
 }
+/** The end of a label that follows directly, on the same line or the next. */
+const afterLabel = (state: EditorState, pos: number) => pos + (/^[ \t]*\n?[ \t]*\\label\{[^{}\n]*\}/.exec(state.sliceDoc(pos, pos + 500))?.[0].length ?? 0)
 
 /** Turns the paragraph into a heading, changes its level, or makes it plain text again when `name` is empty. */
-export const setHeading = (name: string): Command => state => {
+export const setHeading = (name: string): Command => safely(state => {
   const { head } = state.selection.main
   const found = pathAt(state, head).find(p => p.node.name === 'heading')
   if (found) {
-    if (!name) return unwrap(state, [found])
-    return { changes: { from: found.from + 1, to: found.from + 1 + found.node.options[0].length, insert: name }, userEvent: 'input' }
+    if (name) return { changes: { from: found.from + 1, to: found.from + 1 + found.node.options[0].length, insert: name }, userEvent: 'input' }
+    const end = afterLabel(state, found.to)
+    const changes = state.changes([{ from: found.from, to: found.start, insert: gapBefore(state, found.from) }, { from: found.end, to: found.to }, { from: end, insert: gapAfter(state, end) }])
+    return { changes, selection: { anchor: changes.mapPos(Math.max(head, found.start), 1) }, userEvent: 'input' }
   }
-  if (!name || framesOf(state, head).some(f => lists.has(f.name))) return null
+  if (!name || !takesBlocks(state, head)) return null
   const { from, to } = paragraph(state, head)
-  const all = from === to ? [{ from, to }] : pieces(state, from, to)
-  const piece = all.find(p => p.from <= head && p.to >= head) ?? all[0]
-  if (!piece || (from < to && pathAt(state, head).some(p => p.node.kind === 'setup' || p.node.kind === 'verbatim'))) return null
-  const open = `\\${name}{`
-  const changes = state.changes([{ from: piece.from, insert: open }, { from: piece.to, insert: '}' }])
-  return { changes, selection: { anchor: Math.min(changes.mapPos(head, 1), piece.to + open.length) }, userEvent: 'input' }
-}
+  const piece = from === to ? { from, to } : pieces(state, from, to).find(p => p.from <= head && p.to >= head)
+  // Notes do not work inside headings, nor line breaks after them.
+  if (!piece || /^\s*\\\\/.test(state.sliceDoc(piece.to, piece.to + 100)) || within(state, piece.from, piece.to).some(n => n.node.name === 'footnote') || pathAt(state, piece.from, piece.to).some(p => p.from < piece.from || p.to > piece.to)) return null
+  const open = `${gapBefore(state, piece.from)}\\${name}{`
+  return { changes: [{ from: piece.from, insert: open }, { from: piece.to, insert: '}' }], selection: { anchor: head + open.length }, userEvent: 'input' }
+})
 
 interface List { name: string; begin: Placed; end: Placed; items: Placed[] }
-/** The innermost list around a position, with its own items only. */
-export function listAt(state: EditorState, pos: number): List | null {
+/** The innermost list around a position, with its own items only, or the one that `item` belongs to. */
+export function listAt(state: EditorState, pos: number, item?: Placed | { to: number }): List | null {
   const s = scanOf(state)
   const open: { name: string; begin: Placed; items: Placed[] }[] = []
   for (let i = 0; i < s.chunks.length; i++) {
@@ -182,200 +309,252 @@ export function listAt(state: EditorState, pos: number): List | null {
         open.push({ name: node.name, begin: n, items: [] })
       } else if (node.kind === 'end' && lists.has(node.name)) {
         const list = open.pop()
-        if (list && list.begin.from <= pos && n.to >= pos) return { ...list, end: n }
+        if (list && (item ? list.items.some(x => x.to === item.to) : list.begin.from < pos && n.to > pos)) return { ...list, end: n }
       } else if (node.kind === 'item' || node.name === 'term') open.at(-1)?.items.push(n)
     }
   }
   return null
 }
 
-/** Whole lines of something, with the line break after it, or before it at the end of the document. */
-function wholeLines(state: EditorState, p: Placed): { from: number; to: number } {
-  const first = state.doc.lineAt(p.from)
-  const last = state.doc.lineAt(p.to)
-  if (state.sliceDoc(first.from, p.from).trim() || state.sliceDoc(p.to, last.to).trim()) return { from: p.from, to: p.to }
-  return last.to < state.doc.length ? { from: first.from, to: last.to + 1 } : { from: Math.max(0, first.from - 1), to: last.to }
+/** Takes away a piece of markup, and its line when nothing else is on it. */
+function without(state: EditorState, p: Placed, insert = ''): { from: number; to: number; insert: string } {
+  const line = state.doc.lineAt(p.from)
+  if (state.sliceDoc(line.from, p.from).trim() || state.sliceDoc(p.to, line.to).trim() || p.to > line.to) return { from: p.from, to: p.to, insert }
+  return line.to < state.doc.length ? { from: line.from, to: line.to + 1, insert } : { from: Math.max(0, line.from - 1), to: line.to, insert }
+}
+/** Changes that turn items into paragraphs. A label stays, in bold. */
+const plainItem = (n: Placed, gap: string): ChangeSpec[] => (n.node.name !== 'term' || n.start === n.end ? [{ from: n.from, to: n.to, insert: gap }]
+  : [{ from: n.from, to: n.start, insert: `${gap}${n.node.children.some(c => c.name === 'bold') ? '{' : '\\textbf{'}` }, { from: n.end, to: n.end + 1, insert: '}' }])
+const paragraphItems = (state: EditorState, items: Placed[]) => items.flatMap((n, i) => plainItem(n, i ? gapBefore(state, n.node.name === 'term' ? n.from : n.from + (n.node.start - n.node.from)) : ''))
+
+/** Turns a whole list into paragraphs. `outer` is put in place of the first item instead of nothing. */
+function unlist(state: EditorState, list: List, outer = ''): ChangeSpec[] {
+  const before = outer ? '' : gapBefore(state, list.begin.from)
+  const after = outer ? '' : gapAfter(state, list.end.to)
+  return [without(state, list.begin, before), ...(outer ? [{ from: list.items[0].from, to: list.items[0].to, insert: outer }] : paragraphItems(state, list.items)), without(state, list.end, after)]
 }
 
-export const toggleList = (name: 'itemize' | 'enumerate'): Command => state => {
+/** Spacing options suit any list; the rest say how one kind of item is labelled. */
+const commonOptions = (options: string) => options.split(/,(?![^{]*\})/).filter(o => /^\s*(leftmargin|rightmargin|labelsep|itemindent|topsep|itemsep|parsep|partopsep|noitemsep|nosep|wide)\b/.test(o)).join(',')
+
+export const toggleList = (name: 'itemize' | 'enumerate'): Command => safely(state => {
   const { main } = state.selection
   const list = listAt(state, main.head)
   if (list) {
-    if (list.name !== name) {
-      const swap = (p: Placed) => { const at = p.from + state.sliceDoc(p.from, p.to).indexOf('{') + 1; return { from: at, to: at + list.name.length, insert: name } }
-      return { changes: [swap(list.begin), swap(list.end)], userEvent: 'input' }
+    if (list.name === name) {
+      const changes = state.changes(unlist(state, list))
+      return { changes, selection: { anchor: changes.mapPos(main.head, 1) }, userEvent: 'input' }
     }
-    // Every item becomes a paragraph.
-    const changes = state.changes([wholeLines(state, list.begin), wholeLines(state, list.end), ...list.items.map((n, i) => ({ from: n.from, to: n.to, insert: i ? '\n' : '' }))])
-    return { changes, selection: { anchor: changes.mapPos(main.head, 1) }, userEvent: 'input' }
+    const options = commonOptions(list.begin.node.options.join(','))
+    return { changes: [{ from: list.begin.from, to: list.begin.to, insert: `\\begin{${name}}${options ? `[${options}]` : ''}` }, { from: list.end.from, to: list.end.to, insert: `\\end{${name}}` }], userEvent: 'input' }
   }
-  const first = paragraph(state, main.from)
-  const last = paragraph(state, main.to)
-  if (pathAt(state, main.from).some(p => p.node.kind !== 'span' || isHolder(p.node))) return null
-  const text = state.sliceDoc(first.from, last.to)
-  if (/\\(begin|end|chapter|section|subsection|item)(?![a-zA-Z])/.test(text)) return null
+  const from = paragraph(state, main.from).from
+  const { to } = paragraph(state, main.to)
+  if (!takesBlocks(state, main.from) || !takesBlocks(state, main.to)) return null
+  const across = within(state, from, to)
+  if (across.some(n => n.from < from || n.to > to || isHolder(n.node) || ['begin', 'end', 'item', 'setup', 'note', 'input'].includes(n.node.kind) || (n.node.kind === 'source' && n.node.lines))) return null
+  const text = state.sliceDoc(from, to)
   const indent = /^[ \t]*/.exec(text)![0]
-  const items = text.split(/\n[ \t]*\n\s*/).map(t => `${indent}  \\item ${t.trim()}`)
-  const open = `${indent}\\begin{${name}}\n`
-  const insert = `${open}${items.join('\n')}\n${indent}\\end{${name}}`
-  const lead = `${indent}  \\item `.length
-  const inText = Math.max(0, Math.min(main.head - first.from - indent.length, items[0].length - lead))
-  return { changes: { from: first.from, to: last.to, insert }, selection: { anchor: first.from + open.length + (first.from === last.from ? lead + inText : items.join('\n').length) }, userEvent: 'input' }
+  const breaks = [...text.matchAll(/\n(?:[ \t]*\n)+[ \t]*/g)].filter(m => !across.some(n => n.from < from + m.index && n.to > from + m.index + m[0].length))
+  const changes = state.changes([
+    { from, insert: `${indent}\\begin{${name}}\n` }, { from: from + indent.length, insert: '  \\item ' },
+    ...breaks.map(m => ({ from: from + m.index, to: from + m.index + m[0].length, insert: `\n${indent}  \\item ` })), { from: to, insert: `\n${indent}\\end{${name}}` },
+  ])
+  return { changes, selection: { anchor: Math.min(changes.mapPos(main.head, 1), changes.newLength - (state.doc.length - to) - indent.length - name.length - 7) }, userEvent: 'input' }
+})
+
+/** Runs a command after taking away the selection, as one change. */
+function instead(command: Command): Command {
+  return state => {
+    const { empty, from, to } = state.selection.main
+    if (empty) return command(state)
+    if (!isText(state, from) || !isText(state, to)) return null
+    const first = state.update({ ...state.replaceSelection(''), userEvent: 'delete.selection' })
+    const then = first.docChanged ? command(first.state) : null
+    return then?.changes ? { ...then, changes: first.changes.compose(first.state.changes(then.changes)), filter: false } : null
+  }
 }
+
+const indentAt = (state: EditorState, pos: number) => /^[ \t]*/.exec(state.doc.lineAt(pos).text)![0]
 
 /** Enter, the way a word processor does it: a new paragraph, a new item, or out of a list or heading. */
-export const enter: Command = state => {
+export const enter: Command = instead(safely(state => {
   const { main } = state.selection
-  if (state.selection.ranges.length > 1) return null
-  const pos = main.from
-  const path = pathAt(state, pos, main.to)
-  // Source stays source: these take a plain line break.
-  if (path.some(p => ['setup', 'verbatim', 'table', 'source', 'math', 'comment', 'code', 'image', 'cite', 'ref', 'link', 'label'].includes(p.node.kind) && p.from < pos && (p.to > pos || p.node.kind === 'comment'))) return null
-  const line = state.doc.lineAt(pos)
-  const indent = /^[ \t]*/.exec(line.text)![0]
-  const holder = path.find(p => p.node.kind === 'span' && isHolder(p.node) && p.node.name !== 'term')
-  if (holder && pos >= holder.start && pos <= holder.to) {
-    // A label belongs to its heading, so go on after it.
-    let end = state.doc.lineAt(holder.to)
-    if (end.number < state.doc.lines && /^\s*\\label\{[^{}]*\}\s*$/.test(state.doc.line(end.number + 1).text)) end = state.doc.line(end.number + 1)
-    const gap = holder.node.name === 'heading' ? '\n\n' : '\n' + indent
-    return { changes: { from: end.to, insert: gap }, selection: { anchor: end.to + gap.length }, scrollIntoView: true, userEvent: 'input' }
+  if (state.selection.ranges.length > 1 || !isText(state, main.from)) return null
+  let pos = main.from
+  const path = pathAt(state, pos)
+  // Between cells, or in a command that may not take paragraphs, a line break is just that.
+  if (path.some(p => (p.node.kind === 'table' || p.node.kind === 'source') && p.from < pos && p.to > pos || p.node.name === 'term' && pos >= p.start && pos <= p.end)) return null
+  const spaces = (at: number) => at + /^[ \t]*/.exec(state.sliceDoc(at, state.doc.lineAt(at).to))![0].length
+  const insert = (text: string, at = pos, cursor = text.length): TransactionSpec =>
+    ({ changes: { from: at, to: at === pos ? spaces(pos) : at, insert: text }, selection: { anchor: at + cursor }, scrollIntoView: true, userEvent: 'input' })
+
+  const holder = path.find(p => isHolder(p.node) && pos >= p.start && pos <= p.to)
+  if (holder) {
+    if (/^(title|subtitle|author|date)$/.test(holder.node.name)) return {}
+    // A label belongs to its heading, and a comment to its line, so go on after them.
+    const label = afterLabel(state, holder.to)
+    const end = label + /^[ \t]*(?:%[^\n]*)?/.exec(state.sliceDoc(label, state.doc.lineAt(label).to))![0].length
+    return insert(holder.node.name === 'heading' ? '\n\n' : '\n' + indentAt(state, pos), end)
+  }
+
+  // Styling cannot go across a paragraph break: it ends before it and starts again after it.
+  let [close, open] = ['', '']
+  for (const p of path.filter(p => p.node.kind === 'span').reverse()) {
+    if (pos <= p.from || pos >= p.to) continue
+    if (pos === p.end) pos = p.to
+    else if (pos === p.start) pos = p.from
+    else if (!splittable.test(p.node.name)) return null
+    else { close += '}'; open = state.sliceDoc(p.from, p.start) + open }
   }
   const frames = framesOf(state, pos)
-  const inList = frames.findLastIndex(f => lists.has(f.name))
-  if (inList >= 0 && inList === frames.length - 1) {
+  if (frames.length && lists.has(frames.at(-1)!.name)) {
     const list = listAt(state, pos)
-    const item = list?.items.findLast(n => n.from <= pos)
-    if (list && item && pos >= item.to) {
-      const next = list.items.find(n => n.from >= pos)
-      const until = Math.min(next?.from ?? list.end.from, list.end.from)
-      if (item.node.kind === 'item' && main.empty && !state.sliceDoc(item.to, until).trim()) return leaveList(state, list, item)
-      const text = `\n${/^[ \t]*/.exec(state.doc.lineAt(item.from).text)![0]}\\item ${item.node.name === 'term' ? '[]' : ''}`
-      const at = pos + text.length - (item.node.name === 'term' ? 1 : 0)
-      const rest = /^[ \t]*/.exec(state.sliceDoc(main.to, state.doc.lineAt(main.to).to))![0].length
-      return { changes: { from: pos, to: main.to + rest, insert: text }, selection: { anchor: at }, scrollIntoView: true, userEvent: 'input' }
-    }
+    const item = list?.items.findLast(n => n.to <= pos)
+    if (!list || !item) return null
+    const until = Math.min(list.items.find(n => n.from >= pos)?.from ?? list.end.from, list.end.from)
+    if (item.node.kind === 'item' && !state.sliceDoc(item.to, until).trim()) return leaveList(state, list, item)
+    const isTerm = item.node.name === 'term'
+    const text = `${close}\n${indentAt(state, item.from + (isTerm ? 0 : item.node.start - item.node.from))}\\item ${isTerm ? '[]' : ''}`
+    return insert(text + open, pos, isTerm ? text.length - 1 : text.length + open.length)
   }
-  if (frames.some(f => !/^(quote|quotation|abstract|center|document|minipage|column|multicols|frame|block|theorem|lemma|definition|proof|remark|example)$/.test(f.name) && !lists.has(f.name))) return null
+  if (frames.some(f => /^(sub|wrap)?(figure|table)/.test(f.name))) return null
   // One line break only separates words in LaTeX, so a new paragraph takes a blank line.
-  const isOnBlank = !line.text.trim()
-  const text = (isOnBlank ? '\n' : pos === line.from + indent.length ? '\n\n' : '\n\n') + indent
-  return { changes: { from: pos, to: main.to, insert: text }, selection: { anchor: pos + text.length }, scrollIntoView: true, userEvent: 'input' }
-}
+  return insert(`${close}${state.doc.lineAt(pos).text.trim() ? '\n\n' : '\n'}${indentAt(state, pos)}${open}`)
+}))
 
 function leaveList(state: EditorState, list: List, item: Placed): TransactionSpec {
-  const outer = framesOf(state, list.begin.from - 1).some(f => lists.has(f.name)) ? listAt(state, list.begin.from) : null
-  const own = wholeLines(state, item)
-  const isOnly = list.items.length === 1
-  const later = list.items.filter(n => n.from > item.from)
-  const indent = /^[ \t]*/.exec(state.doc.lineAt(list.begin.from).text)![0]
-  const text = outer ? `${indent}\\item ` : ''
-  if (isOnly) {
-    const from = state.doc.lineAt(list.begin.from).from
-    return { changes: { from, to: state.doc.lineAt(list.end.to).to, insert: text }, selection: { anchor: from + text.length }, scrollIntoView: true, userEvent: 'delete' }
-  }
-  if (later.length && !outer) {
+  const outer = framesOf(state, list.begin.from).slice(0, -1).some(f => lists.has(f.name)) ? `${indentAt(state, list.begin.from)}\\item ` : ''
+  const indent = indentAt(state, list.begin.from)
+  const own = without(state, item)
+  let changes
+  let at = item.to
+  if (list.items.length === 1) changes = unlist(state, list, outer)
+  else if (item !== list.items.at(-1) && !outer) {
     // In the middle, the list is split in two around a new paragraph.
-    const middle = `${indent}\\end{${list.name}}\n\n`
-    const insert = `${middle}\n\n${indent}\\begin{${list.name}}\n`
-    return { changes: { from: own.from, to: own.to, insert }, selection: { anchor: own.from + middle.length }, scrollIntoView: true, userEvent: 'input' }
+    const middle = `${own.from === item.from && state.doc.lineAt(own.from).from < own.from ? '\n' : ''}${indent}\\end{${list.name}}\n\n`
+    changes = { from: own.from, to: own.to, insert: `${middle}\n\n${indent}${state.sliceDoc(list.begin.from, list.begin.to)}\n` }
+    return { changes, selection: { anchor: own.from + middle.length }, scrollIntoView: true, userEvent: 'input' }
+  } else {
+    at = list.end.to
+    changes = [own, { from: at, insert: outer ? `\n${outer}` : '\n\n' }]
   }
-  const end = state.doc.lineAt(list.end.to).to
-  // Outside a list the text goes on as a new paragraph.
-  const after = outer ? `\n${text}` : '\n\n'
-  const changes = ChangeSet.of([{ from: own.from, to: own.to }, { from: end, insert: after }], state.doc.length)
-  return { changes, selection: { anchor: changes.mapPos(end, 1) }, scrollIntoView: true, userEvent: 'input' }
+  const set = state.changes(changes)
+  return { changes: set, selection: { anchor: set.mapPos(at, 1) }, scrollIntoView: true, userEvent: 'input' }
 }
 
 /** The bullet, indentation or joined line break that starts or ends at a position. */
-function stepOver(state: EditorState, pos: number, side: 'from' | 'to') {
-  const s = scanOf(state)
-  const i = indexAt(s, pos)
-  const at = pos - s.starts[i]
-  const look = (nodes: Node[]): Node | undefined => {
-    for (const n of nodes) {
-      if (n.from > at) return
-      if (n.to < at) continue
-      if ((n.kind === 'item' || n.kind === 'indent' || n.kind === 'join') && n[side] === at) return n
-      const inner = look(n.children)
-      if (inner) return inner
-    }
-  }
-  const node = look(s.chunks[i].nodes)
-  return node && { kind: node.kind, from: node.from + s.starts[i], to: node.to + s.starts[i] }
+function stepOver(state: EditorState, pos: number, side: 'from' | 'to'): Placed | undefined {
+  const at = side === 'to' ? pos - 1 : pos
+  return at < 0 ? undefined : within(state, at, at + 1).find(n => (n.node.kind === 'item' || n.node.kind === 'indent' || n.node.kind === 'join') && n[side] === pos)
 }
 
 /** Backspace right after something the cursor steps over: a bullet, or the line break inside a paragraph. */
-export const backspace: Command = state => {
+export const backspace: Command = safely(state => {
   const { main } = state.selection
   if (!main.empty || state.selection.ranges.length > 1) return null
   const pos = main.head
   const node = stepOver(state, pos, 'to')
   if (!node) return null
-  const { from } = node
-  if (node.kind === 'join') return { changes: { from, to: pos }, userEvent: 'delete.backward' }
-  if (node.kind === 'indent') {
-    if (!from) return null
-    // The line break before it goes too, since the indentation is not to be seen. The guard has the last word.
-    return { changes: { from: from - 1, to: pos }, userEvent: 'delete.backward' }
-  }
-  const list = listAt(state, pos)
-  if (!list) return null
+  // The line break before indentation goes too, since the indentation is not to be seen.
+  if (node.node.kind !== 'item') return node.from || node.node.kind === 'join' ? { changes: { from: node.node.kind === 'join' ? node.from : node.from - 1, to: pos }, userEvent: 'delete.backward' } : null
+  const list = listAt(state, pos, node)
+  if (!list) return {}
   const index = list.items.findIndex(n => n.to === pos)
   if (index > 0) {
-    const previous = state.doc.lineAt(from)
-    const joined = previous.from > 0 && previous.from === from ? from - 1 : from
-    return { changes: { from: joined, to: pos }, selection: { anchor: joined }, userEvent: 'delete.backward' }
+    const from = state.doc.lineAt(node.from).from === node.from ? node.from - 1 : node.from
+    return { changes: { from, to: pos }, selection: { anchor: from }, userEvent: 'delete.backward' }
   }
-  const item = list.items[0]
-  if (list.items.length === 1) {
-    if (!state.sliceDoc(item.to, list.end.from).trim()) {
-      const begin = state.doc.lineAt(list.begin.from).from
-      return { changes: { from: begin, to: state.doc.lineAt(list.end.to).to }, selection: { anchor: begin }, userEvent: 'input' }
-    }
-    const changes = state.changes([wholeLines(state, list.begin), { from: item.from, to: item.to }, wholeLines(state, list.end)])
-    return { changes, selection: { anchor: changes.mapPos(pos, -1) }, userEvent: 'input' }
+  let changes = unlist(state, list)
+  if (list.items.length > 1) {
+    // The list begins again before the second item, so the first one is left outside it.
+    const next = list.items[1]
+    const start = next.from + (next.node.kind === 'item' ? next.node.start - next.node.from : 0)
+    const gap = gapBefore(state, start)
+    const line = gap === '\n\n' ? next.from : state.doc.lineAt(next.from).from
+    changes = [without(state, list.begin, gapBefore(state, list.begin.from)), ...plainItem(list.items[0], ''), { from: line, insert: `${gap}${indentAt(state, list.begin.from)}${state.sliceDoc(list.begin.from, list.begin.to)}\n` }]
   }
-  // The first item moves out, in front of the list.
-  const end = list.items[1].from
-  const begin = state.doc.lineAt(list.begin.from).from
-  const body = state.sliceDoc(item.to, end).trimEnd()
-  const changes = state.changes([{ from: begin, insert: `${body}\n\n` }, { from: item.from, to: end }])
-  return { changes, selection: { anchor: begin }, userEvent: 'input' }
-}
+  const set = state.changes(changes)
+  return { changes: set, selection: { anchor: set.mapPos(pos, -1) }, userEvent: 'input' }
+}, {})
 
 /** Delete at the end of a line, when the next one begins with a bullet or indentation. */
-export const deleteForward: Command = state => {
+export const deleteForward: Command = safely(state => {
   const { main } = state.selection
   if (!main.empty || state.selection.ranges.length > 1) return null
   const line = state.doc.lineAt(main.head)
   if (main.head !== line.to || line.number === state.doc.lines) return null
   const node = stepOver(state, line.to, 'from') ?? stepOver(state, line.to + 1, 'from')
-  return node ? { changes: { from: main.head, to: node.to }, userEvent: 'delete.forward' } : null
-}
+  if (!node) return null
+  // Without its first item a list would begin with loose text.
+  if (node.node.kind === 'item' && listAt(state, node.to, node)?.items[0].to === node.to) return {}
+  return { changes: { from: main.head, to: node.to }, userEvent: 'delete.forward' }
+}, {})
 
-export const lineBreak: Command = state => {
-  const { from, to } = state.selection.main
-  return { changes: { from, to, insert: '\\\\\n' }, selection: { anchor: from + 3 }, scrollIntoView: true, userEvent: 'input' }
-}
+export const lineBreak: Command = instead(state => {
+  const { main: { head } } = state.selection
+  const line = state.doc.lineAt(head)
+  const until = line.from + state.sliceDoc(line.from, head).trimEnd().length
+  // It needs text before it: LaTeX has no line to end right after a bullet, a heading or a list.
+  if (until === line.from || !isText(state) || within(state, line.from, head).some(({ node, to }) => to >= until && (isBlock(node) ? node.kind !== 'image' && node.kind !== 'code' : isHolder(node) && to <= head))) return null
+  // At the end of a line that goes on in the next, a second line break would end the paragraph.
+  const goesOn = head === line.to && !isBlankLine(state, line.number + 1)
+  return { changes: { from: head, insert: goesOn ? '\\\\' : '\\\\\n' }, selection: { anchor: head + 3 + (goesOn ? indentAt(state, head + 1).length : 0) }, scrollIntoView: true, userEvent: 'input', filter: false }
+})
 
-export const inlineMath: Command = state => {
+export const inlineMath: Command = safely(state => {
   const { main } = state.selection
   const found = pathAt(state, main.from, main.to).find(p => p.node.kind === 'math')
-  if (found) return found.node.display ? null : unwrap(state, [found])
-  const text = state.sliceDoc(main.from, main.to)
-  if (/\n[ \t]*\n/.test(text)) return null
-  return { changes: { from: main.from, to: main.to, insert: `$${text}$` }, selection: EditorSelection.range(main.from + 1, main.from + 1 + text.length), userEvent: 'input' }
-}
+  // Outside maths these characters mean something else, or nothing at all.
+  if (found) return found.node.display || /[\\^_&{}]/.test(found.node.text) ? null : unwrap(state, found)
+  const piece = onePiece(state)
+  if (!piece || within(state, piece.from, piece.to).some(n => n.node.kind === 'math') || /(?<!\\)\$/.test(state.sliceDoc(piece.from, piece.to))) return null
+  // Left empty, two dollar signs would begin a formula on a line of its own.
+  const [open, close] = main.empty ? ['\\(', '\\)'] : ['$', '$']
+  return { changes: [{ from: piece.from, insert: open }, { from: piece.to, insert: close }], selection: EditorSelection.range(piece.from + open.length, piece.to + open.length), userEvent: 'input' }
+})
+
+/** Puts a link around the selection, or an empty one at the cursor. */
+export const addLink: Command = safely(state => {
+  const piece = onePiece(state)
+  const { from, to } = piece ?? { from: 0, to: 0 }
+  if (!piece || [...pathAt(state, from, to), ...within(state, from, to)].some(n => n.node.kind === 'link' || n.node.name === 'link')) return null
+  const open = '\\href{https://}{'
+  return { changes: [{ from, insert: open }, { from: to, insert: '}' }], selection: { anchor: from + open.length - 2 }, userEvent: 'input' }
+})
 
 /** Where a block such as a figure goes: here on a blank line, and otherwise after the paragraph. Returns the text to put around it. */
 export function blockPlace(state: EditorState): { from: number; before: string; after: string } | null {
   const { head } = state.selection.main
-  if (pathAt(state, head).some(p => p.node.kind === 'setup')) return null
+  if (!isText(state) && pathAt(state, head).some(p => ['setup', 'verbatim', 'comment'].includes(p.node.kind))) return null
   const line = state.doc.lineAt(head)
-  const isBlankAfter = (at: number) => at >= state.doc.length || !state.doc.lineAt(at + 1).text.trim()
-  if (!line.text.trim()) return { from: line.from, before: line.number > 1 && state.doc.line(line.number - 1).text.trim() ? '\n' : '', after: isBlankAfter(line.to) ? '' : '\n' }
-  const list = listAt(state, head)
-  const { to } = list ? { to: state.doc.lineAt(list.end.to).to } : paragraph(state, head)
-  return { from: to, before: '\n\n', after: '' }
+  if (!line.text.trim() && isText(state)) return { from: line.from, before: isBlankLine(state, line.number - 1) ? '' : '\n', after: isBlankLine(state, line.number + 1) ? '' : '\n' }
+  const start = listAt(state, head)?.end.to ?? head
+  let { to } = paragraph(state, start)
+  // It stays inside what surrounds the text, such as a slide or the document, but not inside another figure.
+  let depth = 0
+  for (const n of within(state, start, to)) {
+    if (n.node.kind === 'begin') depth++
+    const isEnd = n.node.kind === 'end' && n.from >= start && --depth < 0
+    if (isEnd && /^(sub|wrap)?(figure|table)/.test(n.node.name)) depth = 0
+    else if (isEnd || (n.node.kind === 'source' && /^\\end\s*\{document\}/.test(state.sliceDoc(n.from, n.to)))) {
+      const own = state.doc.lineAt(n.from)
+      const from = state.sliceDoc(own.from, n.from).trim() ? n.from : own.from
+      return { from, before: from > start ? gapBefore(state, from) : '\n\n', after: '\n\n' }
+    }
+  }
+  return pathAt(state, to).some(p => p.from < to && p.to > to) || framesOf(state, to).some(f => /^(sub|wrap)?(figure|table)/.test(f.name)) ? null : { from: to, before: '\n\n', after: '' }
+}
+
+/** Where the cursor starts in a document that has not been edited yet: at its first running text, not in the preamble. */
+export function startOf(state: EditorState): number {
+  const s = scanOf(state)
+  if (!s.chunks[0].nodes.some(n => n.kind === 'setup')) return 0
+  for (let i = 1; i < s.chunks.length; i++) {
+    for (const { at, blank } of s.chunks[i].lines) {
+      const pos = s.starts[i] + at + (blank ? 0 : indentAt(state, s.starts[i] + at).length)
+      if (!blank && pathAt(state, pos).length === 0) return pos
+    }
+  }
+  return s.chunks[0].lines.find(l => l.blank && isText(state, l.at))?.at ?? s.starts[1] ?? state.doc.length
 }

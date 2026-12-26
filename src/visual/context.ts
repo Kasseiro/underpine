@@ -1,7 +1,8 @@
 import { plain, shortAuthors, yearOf } from '../../shared/bibtex.ts'
-import { resolveInput } from '../../shared/latex.ts'
+import { group, resolveInput } from '../../shared/latex.ts'
 import { isImageFile } from '../../shared/types.ts'
 import type { LibraryEntry, ProjectStore } from '../store.ts'
+import { statements } from './scan.ts'
 
 export interface Shown { text: string; title: string; missing: boolean }
 /** What the visual editor knows about the rest of the project. */
@@ -16,37 +17,30 @@ export interface Context {
   open: (path: string) => void
 }
 
-/** Reads the group in braces at `i`. */
-function braces(text: string, i: number): string | null {
-  if (text[i] !== '{') return null
-  for (let at = i, depth = 0; at < text.length && at < i + 4000; at++) {
-    if (text[at] === '\\') at++
-    else if (text[at] === '{') depth++
-    else if (text[at] === '}' && --depth === 0) return text.slice(i + 1, at)
-  }
-  return null
-}
+/** Longer macros are left out: used often enough, they would make a formula of any size. */
+const longestMacro = 150
 
 /** The simple macros and theorem names a file defines. Those with a default argument are left out, as KaTeX has no such thing. */
 export function definitions(text: string): Pick<Context, 'macros' | 'theorems'> {
   const macros: Record<string, string> = {}
   const theorems: Record<string, string> = {}
-  const pattern = /%[^\n]*|\\(?:(?:re|provide)?(?:new)?command|DeclareRobustCommand|DeclareMathOperator|def|newtheorem)(\*?)\s*\{?\s*(\\?[a-zA-Z]+\*?)\s*\}?\s*(?:\[([^\]\n]*)\])?\s*(?=\{)|\\[\s\S]/g
+  // No two optional spaces may meet here, or a long row of them takes forever.
+  const pattern = /%[^\n]*|\\(?:(?:re|provide)?(?:new)?command|DeclareRobustCommand|DeclareMathOperator|def|newtheorem)(\*?)\s*(?:\{\s*)?(\\?[a-zA-Z]+\*?)\s*(?:\}\s*)?(?:\[([^\]\n]{0,99})\]\s*)?(?=\{)|\\[\s\S]/g
   for (const m of text.matchAll(pattern)) {
     if (!m[2]) continue
-    const body = braces(text, m.index + m[0].length)
-    if (body === null) continue
+    const at = m.index + m[0].length
+    const body = group(text.slice(at, at + longestMacro), 0, '{', '}')?.text
+    if (body === undefined) continue
     if (m[0].startsWith('\\newtheorem')) theorems[m[2]] = plain(body)
     else if (m[2][0] === '\\') macros[m[2]] = m[0].startsWith('\\DeclareMath') ? `\\operatorname${m[1]}{${body}}` : body
   }
   return { macros, theorems }
 }
 
-const statements: Record<string, string> = Object.fromEntries(
-  ['theorem', 'lemma', 'proposition', 'corollary', 'definition', 'remark', 'example', 'claim', 'conjecture', 'assumption', 'note'].map(n => [n, n[0].toUpperCase() + n.slice(1)]))
+const titles: Record<string, string> = Object.fromEntries([...statements].filter(n => n !== 'proof').map(n => [n, n[0].toUpperCase() + n.slice(1)]))
 
 export const emptyContext: Context = {
-  macros: {}, theorems: statements, cite: (_, keys) => ({ text: keys, title: '', missing: true }), ref: (_, key) => ({ text: key, title: '', missing: true }),
+  macros: {}, theorems: titles, cite: (_, keys) => ({ text: keys, title: '', missing: true }), ref: (_, key) => ({ text: key, title: '', missing: true }),
   file: () => undefined, image: () => null, open: () => {},
 }
 
@@ -79,8 +73,8 @@ export function contextOf(store: ProjectStore): () => Context {
   let last: { signature: string; entries: LibraryEntry[]; context: Context } | null = null
   return () => {
     const macros: Record<string, string> = {}
-    const theorems = { ...statements }
-    const folders = ['']
+    const theorems = { ...titles }
+    let folders = ['']
     for (const [path, { content }] of store.sources) {
       if (!/\.(tex|ltx|sty|cls)$/i.test(path)) continue
       let file = known.get(path)
@@ -91,17 +85,18 @@ export function contextOf(store: ProjectStore): () => Context {
     const main = store.config.mainFile
     const base = main.slice(0, main.lastIndexOf('/') + 1)
     for (const m of (store.content(main) ?? '').matchAll(/\\graphicspath\s*\{((?:\s*\{[^{}]*\})+)/g)) for (const f of m[1].matchAll(/\{([^{}]*)\}/g)) folders.push(f[1].replace(/^\.\//, ''))
+    folders = folders.slice(0, 50)
     const { entries, index } = store.library
     // The heading right above a label names it better than its key does.
-    const titles = new Map(store.outline.map(h => [`${h.path}:${h.line}`, h.title]))
-    const labels = new Map(index.labels.map(l => [l.name, { path: l.path, title: titles.get(`${l.path}:${l.line}`) ?? titles.get(`${l.path}:${l.line - 1}`) }]))
-    const files = store.files.filter(f => f.kind === 'file').map(f => f.path)
+    const headings = new Map(store.outline.map(h => [`${h.path}:${h.line}`, h.title]))
+    const labels = new Map(index.labels.map(l => [l.name, { path: l.path, title: headings.get(`${l.path}:${l.line}`) ?? headings.get(`${l.path}:${l.line - 1}`) }]))
+    const files = store.files.filter(f => f.kind === 'file').map(f => [f.path, f.modified] as const)
     const signature = JSON.stringify([macros, theorems, folders, base, files, [...labels], [...index.bibitems]])
     if (last?.signature === signature && last.entries === entries) return last.context
 
     const byKey = new Map<string, LibraryEntry>()
     for (const e of entries) for (const key of [e.key, ...(e.fields.ids?.split(',').map(s => s.trim()) ?? [])]) if (!byKey.has(key)) byKey.set(key, e)
-    const has = new Set(files)
+    const has = new Map(files)
     const inProject = (name: string) => [base + name, name]
     const context: Context = {
       macros, theorems,
@@ -117,7 +112,7 @@ export function contextOf(store: ProjectStore): () => Context {
         const clean = name.replace(/^\.\//, '')
         for (const folder of folders) for (const at of inProject(folder + clean)) for (const end of ['', '.pdf', '.png', '.jpg', '.jpeg', '.svg', '.eps']) {
           const path = at + end
-          if (has.has(path)) return { path, url: store.api.rawUrl(path), kind: isImageFile(path) ? 'picture' : /\.pdf$/i.test(path) ? 'pdf' : 'other' }
+          if (has.has(path)) return { path, url: `${store.api.rawUrl(path)}&v=${has.get(path)}`, kind: isImageFile(path) ? 'picture' : /\.pdf$/i.test(path) ? 'pdf' : 'other' }
         }
         return null
       },
