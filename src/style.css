@@ -89,7 +89,7 @@ aside { display: flex; flex-direction: column; flex: none; min-height: 0; }
 .holder { flex: 1 1 0; min-width: 0; display: flex; }
 .preview { flex: 1; }
 .bar { display: flex; align-items: center; gap: 6px; flex: none; height: 44px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--border); }
-.preview .bar { padding-left: 7px; }
+.preview .bar { flex-wrap: wrap; row-gap: 0; height: auto; min-height: 44px; padding: 6px 8px 6px 7px; }
 .path { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .count, .zoom { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .zoom { min-width: 44px; height: 30px; border-radius: 6px; }

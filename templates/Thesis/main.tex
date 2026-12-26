@@ -20,12 +20,16 @@
 
 \begin{document}
 
+% The title page and abstract have no page numbers to link to.
+\hypersetup{pageanchor=false}
+
 \maketitle
 
 \begin{abstract}
   Summarise the thesis.
 \end{abstract}
 
+\hypersetup{pageanchor=true}
 \tableofcontents
 
 \include{chapters/introduction}

@@ -7,7 +7,7 @@ import { hasTex, project } from './compile.helper.ts'
 it.skipIf(!hasTex)('compiles a document split into chapters', { timeout: 120_000 }, async () => {
   const { app, compile } = await project('Thesis', 'Thesis')
   const r = await compile()
-  expect(r.issues.filter((i: { level: string }) => i.level === 'error')).toEqual([])
+  expect(r.issues.filter((i: { level: string }) => i.level !== 'layout')).toEqual([])
   expect(r.status).toBe('ok')
   await app.close()
 })
