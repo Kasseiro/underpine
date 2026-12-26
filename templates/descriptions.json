@@ -1,0 +1,16 @@
+{
+  "Article": "Abstract, sections and references",
+  "Two-column paper": "Conference paper in the IEEE style",
+  "Thesis": "One file for each chapter",
+  "Literature review": "Search, selection and themes",
+  "Research proposal": "Aims, work plan, risks and budget",
+  "Lab report": "Data, a plot and uncertainties",
+  "Essay": "Running text with quotations",
+  "Problem set": "Problems, proofs and solutions",
+  "Lecture notes": "Theorems, one file for each lecture",
+  "Presentation": "Slides for a talk",
+  "Poster": "A0 poster in two columns",
+  "CV": "Academic CV with publications",
+  "Letter": "Cover letter to a journal",
+  "Blank": "Only the lines you always need"
+}

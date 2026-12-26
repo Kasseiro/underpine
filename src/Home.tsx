@@ -30,7 +30,7 @@ export function SetupNotice({ status }: { status: Status }) {
 export function Home({ status }: { status: Status }) {
   const [projects, setProjects] = useState<ProjectInfo[] | null>(null)
   const [name, setName] = useState('')
-  const [template, setTemplate] = useState(status.templates.includes('Article') ? 'Article' : status.templates[0])
+  const [template, setTemplate] = useState((status.templates.find(t => t.name === 'Article') ?? status.templates[0]).name)
   const [error, setError] = useState('')
   const [showSettings, setShowSettings] = useState(false)
   useEffect(() => { document.title = 'Underpine'; api.projects().then(setProjects, e => setError(e.message)) }, [])
@@ -55,7 +55,18 @@ export function Home({ status }: { status: Status }) {
         }}>
           <h2>New project</h2>
           <label className="field"><span>Name</span><input value={name} onChange={e => setName(e.target.value)} spellCheck={false} /></label>
-          <label className="field"><span>Template</span><select value={template} onChange={e => setTemplate(e.target.value)}>{status.templates.map(t => <option key={t}>{t}</option>)}</select></label>
+          <fieldset className="templates">
+            <legend>Template</legend>
+            <div className="choices">
+              {status.templates.map(t => (
+                <label key={t.name}>
+                  <input type="radio" name="template" checked={t.name === template} onChange={() => setTemplate(t.name)} />
+                  <span>{t.name}<span className="note">{t.description ?? 'Your own template'}</span></span>
+                </label>
+              ))}
+            </div>
+            {status.templates.find(t => t.name === template)?.description && <img src={`/templates/${encodeURIComponent(template)}.jpg`} alt={`First page of the template ${template}`} />}
+          </fieldset>
           <p role="alert" className="bad">{error}</p>
           <button className="button primary" disabled={!name.trim()}>Create project</button>
         </form>

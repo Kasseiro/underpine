@@ -1,0 +1,33 @@
+\lecture{Week 2}{Linear maps}
+\label{sec:maps}
+
+\begin{definition}
+  A function $T \colon V \to W$ between real vector spaces is \emph{linear} if
+  $T(au + v) = a\,T(u) + T(v)$ for all $u, v \in V$ and $a \in \R$. Its
+  \emph{kernel} is $\ker T = \{\, v \in V : T(v) = 0 \,\}$.
+\end{definition}
+
+\begin{theorem}
+  \label{thm:injective}
+  A linear map $T$ is injective if and only if $\ker T = \{0\}$.
+\end{theorem}
+
+\begin{proof}
+  Let $T$ be injective. If $T(v) = 0 = T(0)$, then $v = 0$. For the other
+  direction, let $\ker T = \{0\}$ and $T(u) = T(v)$. Then
+  \begin{equation}
+    \label{eq:difference}
+    T(u - v) = T(u) - T(v) = 0 ,
+  \end{equation}
+  so $u - v \in \ker T$, and $u = v$.
+\end{proof}
+
+\begin{corollary}
+  Let $T$ be injective. If $v_1, \dots, v_n$ are linearly independent, so are their
+  images $T(v_1), \dots, T(v_n)$.
+\end{corollary}
+
+\begin{proof}
+  If $a_1 T(v_1) + \dots + a_n T(v_n) = 0$, then $a_1 v_1 + \dots + a_n v_n$ is in
+  $\ker T$, so it is $0$ by Theorem~\ref{thm:injective}. Hence every $a_i = 0$.
+\end{proof}

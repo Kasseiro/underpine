@@ -6,9 +6,10 @@
 \usepackage{amsmath}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage[tableposition=top]{caption}
 \usepackage{csquotes}
 \usepackage[backend=biber,style=authoryear]{biblatex}
-\usepackage{hyperref}
+\usepackage[hidelinks]{hyperref}
 
 \addbibresource{references.bib}
 
@@ -42,7 +43,21 @@ Describe what you did. Equation~\eqref{eq:mean} gives the sample mean.
 \section{Results}
 \label{sec:results}
 
-Report what you found.
+Report what you found. Table~\ref{tab:results} shows how to set a table.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Say what the table shows.}
+  \label{tab:results}
+  \begin{tabular}{lrr}
+    \toprule
+    Group & Mean & Number \\
+    \midrule
+    A     & 0.0  & 0      \\
+    B     & 0.0  & 0      \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
 \section{Conclusion}
 \label{sec:conclusion}

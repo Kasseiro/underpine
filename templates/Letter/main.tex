@@ -1,0 +1,56 @@
+% A cover letter for a paper. For another letter, change the text and keep the rest.
+\documentclass[
+  fontsize=11pt, paper=a4, parskip=half,
+  fromalign=right, fromemail=true, backaddress=false, foldmarks=false,
+]{scrlttr2}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{csquotes}
+\usepackage[hidelinks]{hyperref}
+
+% Text 160 mm wide, with the addresses and the closing lined up with it.
+\areaset{160mm}{245mm}
+\setplength{toaddrhpos}{25mm}
+\setplength{firstheadhpos}{25mm}
+\setplength{firstheadwidth}{160mm}
+\renewcommand{\raggedsignature}{\raggedright}
+
+\setkomavar{fromname}{Your name}
+\setkomavar{fromaddress}{Department, University\\Street 1\\00000 City}
+\setkomavar{fromemail}{you@example.org}
+\setkomavar{signature}{Your name\\Position, University}
+\setkomavar{subject}{Submission of \enquote{Title of the paper}}
+\setkomavar{date}{\today}
+
+\begin{document}
+
+\begin{letter}{Name of the editor\\Name of the journal\\Publisher\\City}
+
+\opening{Dear Professor Name,}
+
+I am sending you our paper \enquote{Title of the paper} for \emph{Name of the
+journal}, as a research article.
+
+In the second paragraph, say what was not known, what you found and why it
+matters. Write it for an editor who is not a specialist in your topic.
+
+In the third, say why the paper fits this journal and who among its readers would
+use it.
+
+The paper is not published or under review elsewhere, and all authors have
+approved it. We have no conflicts of interest. These people could review it:
+\begin{itemize}
+  \item Name, University, name@example.org
+  \item Name, University, name@example.org
+\end{itemize}
+
+Thank you for considering our work.
+
+\closing{Yours sincerely,}
+
+\encl{Manuscript\\Supplementary material}
+
+\end{letter}
+
+\end{document}

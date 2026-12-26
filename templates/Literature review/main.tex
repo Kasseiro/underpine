@@ -1,0 +1,136 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amssymb}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage[tableposition=top]{caption}
+\usepackage{tikz}
+\usepackage{csquotes}
+\usepackage[backend=biber,style=authoryear]{biblatex}
+\usepackage[hidelinks]{hyperref}
+
+\usetikzlibrary{positioning}
+\addbibresource{references.bib}
+
+\newcommand{\yes}{\checkmark}
+
+\title{What is known about \dots? A literature review}
+\author{Your name}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  Give the question, how you searched, how many studies you included, the main
+  themes and the gap you found.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:introduction}
+
+Say what the review covers, why it is needed now and which question it answers.
+There are several kinds of review, and the question decides which one fits
+\parencite{snyder2019review}.
+
+\section{How the literature was found}
+\label{sec:search}
+
+Describe the search so that someone else could repeat it. Table~\ref{tab:search}
+gives the terms. After the search, follow references backwards and citations
+forwards from the studies you keep \parencite{wohlin2014snowballing}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Searches, with the date of each.}
+  \label{tab:search}
+  \begin{tabularx}{\linewidth}{lXlr}
+    \toprule
+    Database & Search terms & Date & Hits \\
+    \midrule
+    Scopus         & \texttt{"first term" AND ("second" OR "third")} & \today & 0 \\
+    Web of Science & \texttt{"first term" AND ("second" OR "third")} & \today & 0 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Studies were included if they
+\begin{itemize}
+  \item answer the question in Section~\ref{sec:introduction};
+  \item were peer reviewed; and
+  \item were published in a language the authors read.
+\end{itemize}
+Figure~\ref{fig:selection} shows how many were left at each step, in the way the
+PRISMA statement recommends \parencite{page2021prisma}.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    font=\small, node distance=7mm and 12mm,
+    stage/.style={draw, align=center, text width=6cm, minimum height=9mm},
+  ]
+    \node[stage] (found) {Records found ($n = 0$)};
+    \node[stage, below=of found] (screened) {Titles and abstracts read ($n = 0$)};
+    \node[stage, below=of screened] (read) {Full texts read ($n = 0$)};
+    \node[stage, below=of read] (kept) {Studies included ($n = 0$)};
+    \node[stage, right=of found] (double) {Duplicates removed ($n = 0$)};
+    \node[stage, right=of screened] (off) {Not on the topic ($n = 0$)};
+    \node[stage, right=of read] (out) {Left out, with reasons ($n = 0$)};
+    \draw[->] (found) -- (screened);
+    \draw[->] (screened) -- (read);
+    \draw[->] (read) -- (kept);
+    \draw[->] (found) -- (double);
+    \draw[->] (screened) -- (off);
+    \draw[->] (read) -- (out);
+  \end{tikzpicture}
+  \caption{How the studies were selected.}
+  \label{fig:selection}
+\end{figure}
+
+\section{Themes}
+\label{sec:themes}
+
+Organise the review by idea, not by author. A table of studies against themes, as
+\textcite{webster2002analyzing} suggest, shows where the evidence is thick and
+where it is thin. Table~\ref{tab:themes} does this for the sources cited here.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Which source covers which theme.}
+  \label{tab:themes}
+  \begin{tabular}{lccc}
+    \toprule
+    Source & Finding studies & Bringing them together & Reporting \\
+    \midrule
+    \textcite{webster2002analyzing}   & \yes & \yes &      \\
+    \textcite{wohlin2014snowballing}  & \yes &      &      \\
+    \textcite{page2021prisma}         &      &      & \yes \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{First theme}
+
+Say what the studies agree on, where they disagree, and what could explain it.
+
+\subsection{Second theme}
+
+Weigh the evidence: a large, careful study counts for more than three small ones.
+
+\section{Gaps and further research}
+\label{sec:gaps}
+
+Name what is still not known, and say which study would settle it.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Answer the question from Section~\ref{sec:introduction}, and say how sure you are.
+
+\printbibliography
+
+\end{document}

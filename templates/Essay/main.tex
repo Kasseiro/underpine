@@ -1,0 +1,68 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{setspace}
+\usepackage{fancyhdr}
+\usepackage{csquotes}
+\usepackage[backend=biber,style=authoryear]{biblatex}
+\usepackage[hidelinks]{hyperref}
+
+\addbibresource{references.bib}
+\onehalfspacing % or \doublespacing
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{Your name}
+\fancyhead[R]{\thepage}
+\setlength{\headheight}{15pt}
+
+\begin{document}
+
+\thispagestyle{plain}
+\begin{singlespace}
+  \noindent
+  Your name \\
+  Course name and code \\
+  Teacher's name \\
+  \today
+\end{singlespace}
+
+\begin{center}
+  \Large\bfseries Essay title: a question or a claim
+\end{center}
+
+Open with the question and why it is worth asking. End the first paragraph with
+your thesis: the one claim the rest of the essay defends.
+
+\section*{The first reason}
+
+Begin each paragraph with its point, then give the evidence, then say what it
+shows. Name the writer when the idea is theirs: \textcite{kuhn1996structure}
+describes science as long periods of settled work broken by short revolutions.
+Otherwise put the source in brackets at the end \parencite{merton1968matthew}.
+
+Quote only when the exact words matter, and give the page, as in
+\parencite[56]{merton1968matthew}. Short quotations go \enquote{in the running
+text}. Set longer ones as a block:
+\begin{displayquote}
+  A block quotation has no quotation marks, because the indent already shows that
+  the words are borrowed. Introduce it before, and discuss it after.
+\end{displayquote}
+
+\section*{The strongest objection}
+
+Give the best argument against your thesis, as its supporters would put it. Then
+answer it.\footnote{Use a footnote for a remark that would interrupt the
+argument.}
+
+\section*{Conclusion}
+
+Say what the argument has shown and what follows from it. Do not bring in new
+evidence here.
+
+% The heading can be Bibliography or Works cited if your course asks for it.
+\printbibliography[title=References]
+
+\end{document}

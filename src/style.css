@@ -185,10 +185,22 @@ dialog.tour { position: fixed; inset: 0; width: auto; height: auto; max-width: n
 .card .push { margin-left: -8px; }
 .setting .button { justify-self: start; }
 @media (min-width: 761px) { .setting .button { justify-self: end; } }
+.home main { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); }
+.templates { display: grid; grid-template-columns: minmax(0, 1fr) 148px; gap: 16px; align-items: start; min-width: 0; margin: 0; padding: 0; border: 0; }
+.templates legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 500; }
+.choices { max-height: 392px; overflow: auto; border: 1px solid var(--control); border-radius: 6px; padding: 4px; }
+.choices label { display: flex; gap: 10px; padding: 6px 8px; border-radius: 4px; overflow-wrap: anywhere; cursor: pointer; }
+.choices label:hover { background: color-mix(in srgb, var(--raised) 60%, transparent); }
+.choices label:has(:checked) { background: var(--raised); }
+.choices label:has(:focus-visible) { outline: 2px solid var(--mark); outline-offset: -2px; }
+.choices input[type=radio] { flex: none; width: 14px; min-height: 0; height: 14px; margin: 3px 0 0; padding: 0; accent-color: var(--primary); outline: none; }
+.choices .note { display: block; }
+.templates img { width: 100%; height: auto; border: 1px solid var(--border); background: #fff; }
 
 @media (max-width: 760px) {
   .home main { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .create { order: -1; }
+  .templates { grid-template-columns: minmax(0, 1fr) 84px; gap: 12px; }
   .workspace { height: auto; min-height: 100%; }
   .body { flex-direction: column; }
   .body > nav { flex-direction: row; width: auto; }

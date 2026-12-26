@@ -1,0 +1,125 @@
+\documentclass{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+% For a wide poster, use orientation=landscape and three columns.
+\usepackage[size=a0,orientation=portrait,scale=1.8]{beamerposter}
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+% Let large symbols such as sums grow with the text.
+\DeclareFontFamily{OMX}{lmex}{}
+\DeclareFontShape{OMX}{lmex}{m}{n}{<-> lmex10}{}
+
+\definecolor{accent}{RGB}{31,78,121} % the one colour to change
+\setbeamercolor{block title}{fg=accent}
+\setbeamercolor{item}{fg=accent}
+\setbeamercolor{caption name}{fg=accent}
+\setbeamercolor{bibliography entry author}{fg=black}
+\setbeamercolor{bibliography entry title}{fg=black}
+\setbeamercolor{bibliography entry location}{fg=black}
+\setbeamercolor{bibliography entry note}{fg=black}
+\setbeamersize{text margin left=4cm,text margin right=4cm}
+\setbeamerfont{block title}{size=\Large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\textbullet}
+\setbeamertemplate{caption}[numbered]
+\setbeamertemplate{bibliography item}{\insertbiblabel}
+\setbeamertemplate{block begin}{%
+  {\usebeamerfont{block title}\usebeamercolor[fg]{block title}\insertblocktitle\par}
+  \vskip 1ex {\color{accent}\hrule height 2pt} \vskip 2ex}
+\setbeamertemplate{block end}{\vskip 3.5ex}
+
+\begin{document}
+
+\begin{frame}[t]
+  \vspace*{3cm}
+  \begin{beamercolorbox}[wd=\textwidth,sep=0pt]{}
+    {\veryHuge\bfseries\color{accent} State the main finding as the title\par}
+    \vskip 2ex
+    {\LARGE First Author, Second Author\par}
+    \vskip 1ex
+    {\Large Department, University \quad first.author@example.org\par}
+  \end{beamercolorbox}
+  \vskip 6ex
+
+  \begin{columns}[t,totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+
+      \begin{block}{Why it matters}
+        Open with the problem in two or three sentences. People read a poster
+        from two metres away and decide in a few seconds whether to stop.
+        \begin{itemize}
+          \item What is not known?
+          \item Who needs the answer?
+        \end{itemize}
+      \end{block}
+
+      \begin{block}{What we did}
+        Show the method as a picture if you can.
+        \begin{figure}
+          % Put your picture in the project and write its file name here.
+          \includegraphics[width=0.9\linewidth]{example-image-a}
+          \caption{The method in one picture.}
+          \label{fig:method}
+        \end{figure}
+        Keep to the one equation people need:
+        \begin{equation}
+          \label{eq:mean}
+          \bar{x} = \frac{1}{n} \sum_{i=1}^{n} x_i
+        \end{equation}
+      \end{block}
+
+      \begin{block}{Data}
+        Say where the data come from and how much there is.
+      \end{block}
+
+    \end{column}
+    \begin{column}{0.48\textwidth}
+
+      \begin{block}{What we found}
+        Give the main result the most space.
+        \begin{figure}
+          \includegraphics[width=\linewidth]{example-image-b}
+          \caption{Say what the reader should see here.}
+          \label{fig:result}
+        \end{figure}
+        \begin{table}
+          \caption{A few numbers, not all of them.}
+          \label{tab:result}
+          \begin{tabular}{lrr}
+            \toprule
+            Group & Before & After \\
+            \midrule
+            A     & 0.0    & 0.0   \\
+            B     & 0.0    & 0.0   \\
+            \bottomrule
+          \end{tabular}
+        \end{table}
+      \end{block}
+
+      \begin{block}{What it means}
+        \begin{itemize}
+          \item Repeat the main finding in plain words.
+          \item Say what should happen next.
+          \item Be open about the limits. Averages such as
+            Equation~\eqref{eq:mean} hide differences between people.
+        \end{itemize}
+      \end{block}
+
+      \begin{block}{References}
+        \normalsize
+        Cite only the few works people need~\cite{nosek2015open}.
+        \begin{thebibliography}{1}
+          \bibitem{nosek2015open}
+          B. A. Nosek et al.
+          \newblock Promoting an open research culture.
+          \newblock \emph{Science}, 348(6242):1422--1425, 2015.
+        \end{thebibliography}
+      \end{block}
+
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}

@@ -63,12 +63,15 @@ export const defaultSettings: Settings = {
   tourSeen: false,
 }
 
+/** Built-in templates have a description, and a picture in public/templates. The user's own have neither. */
+export interface Template { name: string; description?: string }
+
 export interface Status {
   tools: Record<'latexmk' | Engine | 'biber' | 'synctex', boolean>
   /** Whether untrusted projects are compiled in a sandbox. */
   sandbox: boolean
   projectsFolder: string
-  templates: string[]
+  templates: Template[]
   /** Run once in a terminal, this connects Claude Code to the app. */
   claudeCommand: string
 }
