@@ -43,7 +43,7 @@ export function Home({ status }: { status: Status }) {
 
   return (
     <div className="home">
-      <header><h1><Logo size={36} /> Underpine</h1><span className="space" /><button className="button quiet" onClick={() => tour.start()}>Take the tour</button><ClaudeCode status={status} /><button className="icon" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Gear size={16} /></button></header>
+      <header><h1><Logo height={34} /> Underpine</h1><span className="space" /><button className="button quiet" onClick={() => tour.start()}>Take the tour</button><ClaudeCode status={status} /><button className="icon" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Gear size={16} /></button></header>
       <SetupNotice status={status} />
       <main>
         <section>

@@ -1,9 +1,9 @@
-const brace = 'M13 4Q8.4 4 8.4 10V18.500Q8.4 24 2.6 24Q8.4 24 8.4 29.500V38Q8.4 44 13 44'
+const brace = 'M9.5 4Q4.9 4 4.9 10V18.500Q4.9 24 -0.9 24Q4.9 24 4.9 29.500V38Q4.9 44 9.5 44'
 
-/** A pine between the braces of a LaTeX command. public/icon.svg is a bolder drawing of it for browser tabs. */
-export const Logo = ({ size }: { size: number }) => (
-  <svg className="logo" width={size} height={size} viewBox="0 0 48 48" fill="currentColor" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+/** A pine between the braces of a LaTeX command. public/icon.svg is the same drawing for browser tabs. */
+export const Logo = ({ height }: { height: number }) => (
+  <svg className="logo" height={height} viewBox="-2.5 2 53 44" fill="#2c6e49" stroke="#2c6e49" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <g fill="none" strokeWidth="2.4"><path d={brace} /><path d={brace} transform="matrix(-1 0 0 1 48 0)" /></g>
-    <path strokeWidth=".6" d="M24 8.500 17.800 19.300H20.900L15.400 30.600H22.800V38.500H25.200V30.600H32.600L27.100 19.300H30.200z" />
+    <path strokeWidth=".6" d="M24 9L17.8 19.8L20.9 19.8L15.4 31.1L22.8 31.1L22.8 39L25.2 39L25.2 31.1L32.6 31.1L27.1 19.8L30.2 19.8z" />
   </svg>
 )
