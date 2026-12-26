@@ -108,6 +108,8 @@ export interface OpenView {
   unsaved: boolean
 }
 
-export type ProjectEvent = { type: 'changed' } | { type: 'pdf'; version: string }
+export type ProjectEvent = { type: 'changed' }
+  /** TeX has finished a pass. The errors are left out when they are not certain yet. */
+  | { type: 'pass'; version: string | null; errors?: Issue[] }
   /** Another program compiled or wants to show a place. */
   | { type: 'compiled'; result: CompileResult } | { type: 'show'; path: string; line: number }

@@ -5,7 +5,7 @@ import { constants, cp, lstat, mkdir, open, readFile, readdir, rm, stat, utimes,
 import { basename, dirname, join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { parseBibLog, parseLog } from '../shared/log.ts'
-import type { CompileResult, FileEntry, PdfBox, ProjectConfig, Status } from '../shared/types.ts'
+import type { CompileResult, FileEntry, Issue, PdfBox, ProjectConfig, Status } from '../shared/types.ts'
 import { folders, HttpError, inside, inTurn, listFiles, readConfig, replace, windows } from './files.ts'
 import { fastStart, stopTrials, tryPreamble } from './preamble.ts'
 import { biberIsSafe, confined, findProgram, sandboxWorks } from './sandbox.ts'
@@ -39,8 +39,8 @@ export async function forget(root: string) {
 /** A copy of the last PDF that was made, so a failed or running compile never takes it away. */
 export const pdfPath = (root: string, main: string) => join(buildFolder(root, main), 'shown', 'document.pdf')
 
-/** Announces, by project folder, each new PDF as soon as TeX has finished a pass. */
-export const pdfReady = new EventEmitter()
+/** Tells, by project folder, what each pass of TeX gave as soon as it has finished. */
+export const passDone = new EventEmitter<Record<string, [version: string | null, errors?: Issue[]]>>()
 
 export async function findTools(): Promise<Status['tools']> {
   const names = ['latexmk', 'pdflatex', 'xelatex', 'lualatex', 'biber', 'synctex'] as const
@@ -243,6 +243,7 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
     ? { file: 'latexmk', args, env: { ...process.env, max_print_line: '10000' } }
     : await confined(['latexmk', ...args], { root, cache: join(out, 'texmf-var'), writable: [tex], readonly: [helperFile, ...(fast ? [fast.folder] : [])] }, fast?.env)
   const began = Date.now()
+  const problems = (log: string) => parseLog(log, forTeX(root), files.filter(f => f.kind === 'file').map(f => f.path))
   const child = spawn(command.file, command.args, { cwd: root, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: command.env })
   let output = ''
   const job: Job = { child, done: Promise.resolve(), stopped: false, inPass: true, passBegan: began, endAfterPass: false }
@@ -260,7 +261,11 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
       passTime.set(root, Date.now() - job.passBegan)
       cutShort.delete(root)
       publishing = publishing.then(async () => {
-        if (await publish(base, shown, began) === 'new') pdfReady.emit(root, await pdfVersion(root, config.mainFile))
+        const made = await publish(base, shown, began)
+        // The next pass may have started on a new log already. An error from a saved preamble is confirmed first.
+        const log = fast ? '' : await readLog(base + '.log')
+        const errors = /^(Output written on|No pages of output)|Fatal error occurred, no output/m.test(log) ? problems(log).filter(i => i.level === 'error') : undefined
+        if (made === 'new' || errors?.length) passDone.emit(root, await pdfVersion(root, config.mainFile), errors)
       }).catch(() => {})
       // The next pass has only just started and has not opened its files yet.
       if (job.endAfterPass) void stopRunning(root)
@@ -292,7 +297,7 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
   const log = await readLog(base + '.log')
   // After a fatal error the PDF from an earlier run is still lying there.
   const made = !/Fatal error occurred, no output/.test(log) && await publish(base, shown, began) !== 'none'
-  const issues = parseLog(log, forTeX(root), files.filter(f => f.kind === 'file').map(f => f.path))
+  const issues = problems(log)
   // The bibliography log stays behind when a document stops having one.
   if (/\.bbl\b/.test(log)) issues.push(...parseBibLog(await readLog(base + '.blg')))
   if (biber !== 'yes' && output.includes('Underpine: Biber was not started.')) {

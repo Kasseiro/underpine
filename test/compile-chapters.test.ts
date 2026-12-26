@@ -1,13 +1,15 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { pdfReady } from '../server/compile.ts'
+import { passDone } from '../server/compile.ts'
+import type { Issue } from '../shared/types.ts'
 import { hasTex, project } from './compile.helper.ts'
 
 it.skipIf(!hasTex)('shows the first pass early and compiles one chapter alone', { timeout: 90_000 }, async () => {
   const { app, compile, dir } = await project('Chapters', 'Thesis')
   const early: string[] = []
-  pdfReady.on(dir, v => early.push(v))
+  const errors: string[] = []
+  passDone.on(dir, (version, found) => { early.push(version!); errors.push(...(found ?? []).map((e: Issue) => `${e.file}:${e.line} ${e.message}`)) })
   const whole = await compile()
   expect(early.length).toBeGreaterThan(1)
   expect(early.at(-1)).toBe(whole.pdfVersion)
@@ -18,5 +20,10 @@ it.skipIf(!hasTex)('shows the first pass early and compiles one chapter alone', 
   expect(one.log).not.toContain('(./chapters/background.tex')
   expect(one.issues.filter((i: { message: string }) => /undefined/.test(i.message))).toEqual([])
   expect((await compile()).log).toContain('(./chapters/background.tex')
+  // An error is known after the first pass already.
+  expect(errors).toEqual([])
+  writeFileSync(join(dir, 'chapters/method.tex'), '\\chapter{Method}\n\\nonsense')
+  expect((await compile()).status).toBe('errors')
+  expect(errors[0]).toBe('chapters/method.tex:2 Undefined command \\nonsense')
   await app.close()
 })

@@ -136,6 +136,8 @@ export class ProjectStore extends Observable {
   chapterOnly = false
   compiling = false
   result: CompileResult | null = null
+  /** Whether the errors in the result come from the compile that is running. */
+  errorsKnown = false
   pdfVersion: string | null = null
   /** Set to move the cursor; the number makes repeated jumps to one place count. */
   jump: { path: string; line: number; n: number } | null = null
@@ -186,7 +188,13 @@ export class ProjectStore extends Observable {
       })
       else if (event.type === 'compiled') { this.result = event.result; this.pdfVersion = event.result.pdfVersion; this.changed() }
       // The first pass is worth showing while later ones settle the references.
-      else if (this.compiling) { this.pdfVersion = event.version; this.changed() }
+      else if (this.compiling) {
+        this.pdfVersion = event.version
+        const old = this.result ?? { status: 'ok', issues: [], log: '', seconds: 0, pdfVersion: null }
+        this.errorsKnown = !!event.errors
+        if (event.errors) this.result = { ...old, issues: [...event.errors, ...old.issues.filter(i => i.level !== 'error')] }
+        this.changed()
+      }
     }, () => void this.refresh())
     return () => {
       this.active = false
@@ -392,6 +400,7 @@ export class ProjectStore extends Observable {
       return
     }
     this.compiling = true
+    this.errorsKnown = false
     this.changed()
     try {
       await this.saveAll()

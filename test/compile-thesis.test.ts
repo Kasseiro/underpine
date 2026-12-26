@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { buildFolder, pdfReady } from '../server/compile.ts'
+import { buildFolder, passDone } from '../server/compile.ts'
 import { hasTex, project } from './compile.helper.ts'
 
 it.skipIf(!hasTex)('compiles a document split into chapters', { timeout: 120_000 }, async () => {
@@ -22,7 +22,7 @@ it.skipIf(!hasTex)('stops an endless document', { timeout: 30_000 }, async () =>
 })
 it.skipIf(!hasTex)('gives way to a newer edit between passes and leaves nothing broken', { timeout: 60_000 }, async () => {
   const { app, call, compile, dir, at } = await project('Busy', 'Thesis')
-  const shown = new Promise(r => pdfReady.once(dir, r))
+  const shown = new Promise(r => passDone.once(dir, r))
   const compiling = compile()
   await new Promise(r => setTimeout(r, 400))
   await call('POST', `${at}/stop`, { when: 'after pass' })

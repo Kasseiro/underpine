@@ -4,8 +4,8 @@ import Fastify from 'fastify'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join, relative } from 'node:path'
-import type { OpenedProject, OpenView, ProjectConfig, ProjectEvent, Settings, Status } from '../shared/types.ts'
-import { compile, findTools, forget, pdfPath, pdfReady, pdfToSource, pdfVersion, sourceToPdf, stopAfterPass, stopAll, stopCompile } from './compile.ts'
+import type { Issue, OpenedProject, OpenView, ProjectConfig, ProjectEvent, Settings, Status } from '../shared/types.ts'
+import { compile, findTools, forget, passDone, pdfPath, pdfToSource, pdfVersion, sourceToPdf, stopAfterPass, stopAll, stopCompile } from './compile.ts'
 import { epsToPdf } from './eps.ts'
 import * as files from './files.ts'
 import { HttpError } from './files.ts'
@@ -182,8 +182,8 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
     const watcher = watch(at, { ignoreInitial: true, ignored: p => /(^|[\\/])(\.|node_modules([\\/]|$))/.test(relative(at, p)) })
     let timer: NodeJS.Timeout | undefined
     const send = (event: ProjectEvent) => reply.raw.write(`data: ${JSON.stringify(event)}\n\n`)
-    const sendPdf = (version: string | null) => { if (version) send({ type: 'pdf', version }) }
-    pdfReady.on(at, sendPdf)
+    const sendPass = (version: string | null, errors?: Issue[]) => send({ type: 'pass', version, errors })
+    passDone.on(at, sendPass)
     pages.set(send, at)
     watcher.on('all', () => {
       clearTimeout(timer)
@@ -192,7 +192,7 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
     watcher.on('error', e => console.error('Watching for changes failed:', e))
     const close = () => {
       clearTimeout(timer)
-      pdfReady.off(at, sendPdf)
+      passDone.off(at, sendPass)
       pages.delete(send)
       if (view?.project === r.params.name && ![...pages.values()].includes(at)) view = null
       streams.delete(close)

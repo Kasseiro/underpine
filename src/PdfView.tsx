@@ -30,6 +30,7 @@ export function PdfView({ store }: { store: ProjectStore }) {
   const count = (level: string) => result?.issues.filter(i => i.level === level).length ?? 0
   const errors = count('error')
   const warnings = count('warning')
+  const waiting = compiling && !(errors && store.errorsKnown)
 
   useEffect(() => {
     let live = true
@@ -148,7 +149,7 @@ export function PdfView({ store }: { store: ProjectStore }) {
           ? <button className="button" onClick={() => void store.stop()}><Square size={14} /> Stop</button>
           : <button className="button primary" disabled={!store.ready} title="Compile (Ctrl+Enter)" onClick={() => void store.compile()}>Compile</button>}
         <button className="button quiet" aria-expanded={showProblems} onClick={() => setShowProblems(!showProblems)}>
-          <span role="status" className={errors && !compiling ? 'bad' : ''}>{compiling ? 'Compiling…' : summary}</span>
+          <span role="status" className={errors && !waiting ? 'bad' : ''}>{waiting ? 'Compiling…' : summary}</span>
           <ChevronDown size={14} className={showProblems ? 'turned' : ''} />
         </button>
         <label className="check" title="Compile after every change. When this is off, press Ctrl+S or Compile."><input type="checkbox" checked={live} onChange={e => { settings.set({ autoCompile: e.target.checked }); if (e.target.checked) void store.compile() }} /> Live</label>
