@@ -200,6 +200,7 @@ export async function readConfig(root: string): Promise<ProjectConfig> {
     for (const f of byDepth) {
       if (/^[^%\n]*\\documentclass/m.test(await readFile(join(root, f), 'utf8'))) { mainFile = f; break }
     }
+    if (!mainFile && files.includes('main.tex')) mainFile = 'main.tex'
   }
   return { mainFile, engine }
 }

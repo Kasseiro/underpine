@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { access, constants, mkdir, readFile, stat } from 'node:fs/promises'
+import { access, constants, copyFile, mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { basename, delimiter, join } from 'node:path'
 import { promisify } from 'node:util'
 import { parseBibLog, parseLog } from '../shared/log.ts'
@@ -15,7 +15,8 @@ const running = new Map<string, { child: ChildProcess; done: Promise<unknown>; s
 export const buildFolder = (root: string) =>
   join(folders.cache, 'build', `${basename(root)}-${createHash('sha256').update(root).digest('hex').slice(0, 10)}`)
 const outputBase = (root: string, main: string) => join(buildFolder(root), basename(main).replace(/\.[^.]+$/, ''))
-export const pdfPath = (root: string, main: string) => outputBase(root, main) + '.pdf'
+/** A copy of the last PDF that was made, so a failed or running compile never takes it away. */
+export const pdfPath = (root: string, main: string) => outputBase(root, main) + '.shown.pdf'
 
 const onPath = async (tool: string) => {
   for (const folder of (process.env.PATH ?? '').split(delimiter)) {
@@ -45,6 +46,19 @@ export const stopAll = () => Promise.all([...running.keys()].map(stopCompile))
 
 export const pdfVersion = (root: string, main: string) =>
   stat(pdfPath(root, main)).then(s => (s.size ? `${Math.round(s.mtimeMs)}-${s.size}` : null), () => null)
+
+/** Copies the new PDF and its SyncTeX data into view. Returns false when this run made no PDF. */
+async function publish(base: string, began: number): Promise<boolean> {
+  const made = await stat(base + '.pdf').catch(() => null)
+  if (!made?.size) return false
+  const shown = await stat(base + '.shown.pdf').catch(() => null)
+  if (shown && made.mtimeMs < began) return true // latexmk found nothing to redo
+  for (const type of ['.synctex.gz', '.pdf']) {
+    const next = `${base}.next${type}`
+    await copyFile(base + type, next, constants.COPYFILE_FICLONE).then(() => rename(next, `${base}.shown${type}`), () => rm(`${base}.shown${type}`, { force: true }))
+  }
+  return true
+}
 
 export async function compile(root: string, config: ProjectConfig, trusted: boolean): Promise<CompileResult> {
   if (!config.mainFile) throw new HttpError(400, 'No main file found. Add a .tex file with \\documentclass, or pick one in Settings.')
@@ -84,6 +98,9 @@ export async function compile(root: string, config: ProjectConfig, trusted: bool
   const seconds = (Date.now() - began) / 1000
   const fresh = async (path: string) => (await stat(path).catch(() => null)) ? readFile(path, 'latin1').then(t => Buffer.from(t, 'latin1').toString('utf8')) : ''
   const log = await fresh(base + '.log')
+  // After a fatal error the PDF from an earlier run is still lying there.
+  const fatal = /no output PDF file produced/.test(log)
+  const made = !job.stopped && !fatal && await publish(base, began)
   const version = await pdfVersion(root, config.mainFile)
   if (job.stopped) {
     return { status: 'stopped', issues: timedOut ? [{ level: 'error', message: 'Stopped after 5 minutes. Look for an endless loop in the document.' }] : [], log: output, seconds, pdfVersion: version }
@@ -92,7 +109,7 @@ export async function compile(root: string, config: ProjectConfig, trusted: bool
   const errors = issues.some(i => i.level === 'error')
   if (code !== 0 && !errors) issues.unshift({ level: 'error', message: 'The compiler stopped without naming a line. The full log has the details.' })
   return {
-    status: code === 0 && !errors ? 'ok' : version ? 'errors' : 'failed',
+    status: code === 0 && !errors ? 'ok' : made ? 'errors' : 'failed',
     issues, log: log ? `${log}\n\n===== latexmk =====\n${output}` : output, seconds, pdfVersion: version,
   }
 }

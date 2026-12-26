@@ -26,5 +26,10 @@ it.skipIf(!hasTex)('compiles, reports errors and links source to PDF', { timeout
   expect(second.issues).toContainEqual(expect.objectContaining({ level: 'error', message: 'Undefined command \\nosuch', file: 'main.tex', line: 2 }))
   expect(second.issues).toContainEqual(expect.objectContaining({ level: 'warning', message: expect.stringContaining('gone'), line: 2 }))
   expect(existsSync(join(dir, 'ran-shell')) || existsSync(join(dir, 'ran-rc'))).toBe(false)
+  // A fatal error must not take away the last PDF that worked.
+  writeFileSync(join(dir, 'main.tex'), '\\documentclass{article}\\begin{document}\\textbf{never closed\n\n\\end{document')
+  const third = (await call('POST', `${at}/compile`)).json()
+  expect(third).toMatchObject({ status: 'failed', pdfVersion: second.pdfVersion })
+  expect((await call('GET', `${at}/pdf`)).statusCode).toBe(200)
   await app.close()
 })

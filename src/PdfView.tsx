@@ -106,7 +106,7 @@ export function PdfView({ store, canCompile }: { store: ProjectStore; canCompile
           ? <button className="button" onClick={() => void store.stop()}><Square size={14} /> Stop</button>
           : <button className="button primary" disabled={!canCompile} title="Compile (Ctrl+Enter)" onClick={() => void store.compile()}>Compile</button>}
         <button className="button quiet" aria-expanded={showProblems} onClick={() => setShowProblems(!showProblems)}>
-          <span role="status" className={errors ? 'bad' : ''}>{compiling ? 'Compiling…' : summary}</span>
+          <span role="status" className={errors && !compiling ? 'bad' : ''}>{compiling ? 'Compiling…' : summary}</span>
           <ChevronDown size={14} className={showProblems ? 'turned' : ''} />
         </button>
         <span className="space" />
@@ -119,6 +119,7 @@ export function PdfView({ store, canCompile }: { store: ProjectStore; canCompile
         </>}
       </div>
       {showProblems && <Problems store={store} />}
+      {result?.status === 'failed' && pdfVersion && !compiling && <p className="stale">This is the last PDF that worked. Fix the errors to update it.</p>}
       <div className="pdf-area">
         <div className="pdf-scroll" ref={container} tabIndex={0} onDoubleClick={findSource}><div className="pdfViewer" /></div>
         {!pdfVersion && <p className="empty">{compiling ? 'Making the PDF…' : result?.status === 'failed' ? 'No PDF was made. The errors above say why.' : 'Compile to see the PDF here.'}</p>}

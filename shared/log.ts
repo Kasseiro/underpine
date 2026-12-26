@@ -73,7 +73,10 @@ export function parseLog(log: string, root = ''): Issue[] {
   }
 
   const seen = new Set<string>()
+  const errors = issues.filter(x => x.level === 'error').length
   return issues.filter(x => {
+    // This only repeats that an earlier error was fatal.
+    if (x.message === 'Emergency stop.' && errors > 1) return false
     const id = [x.level, x.message, x.file, x.line].join('|')
     return seen.has(id) ? false : (seen.add(id), true)
   })

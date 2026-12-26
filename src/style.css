@@ -135,6 +135,7 @@ mark { background: var(--mark-soft); color: inherit; border-radius: 2px; }
 .problems-head { display: flex; justify-content: space-between; padding: 0 12px; }
 .problems h3 { padding: 8px 12px 4px; }
 .log { font: 12px/1.5 "Geist Mono Variable", monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 12px; }
+.stale { padding: 8px 14px; font-size: 13px; background: var(--raised); }
 .pdf-area { position: relative; flex: 1; min-height: 0; background: var(--well); }
 .pdf-scroll { position: absolute; inset: 0; overflow: auto; }
 .pdfViewer { padding: 12px 0; }
