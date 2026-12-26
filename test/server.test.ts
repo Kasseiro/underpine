@@ -8,7 +8,7 @@ const key = 'k'.repeat(43)
 const app = await createApp({ key })
 const dir = join(process.env.UNDERPINE_PROJECTS!, 'Paper')
 const call = (method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, payload?: object, headers = {}) =>
-  app.inject({ method, url, payload, headers: { host: 'localhost:4747', cookie: `underpine=${key}`, ...headers } })
+  app.inject({ method, url, payload, headers: { host: 'localhost:4747', 'x-underpine-key': key, ...headers } })
 const openPaper = async (known = {}) => (await call('POST', '/api/projects/Paper/open', { known })).json()
 
 beforeAll(async () => { expect((await call('POST', '/api/projects', { name: 'Paper', template: 'Article' })).statusCode).toBe(200) })
@@ -18,15 +18,17 @@ describe('who may talk to the server', () => {
   it.each([[{ host: 'evil.example' }], [{ origin: 'https://evil.example' }], [{ origin: 'null' }], [{ origin: 'http://localhost:3000' }], [{ 'sec-fetch-site': 'cross-site' }], [{ host: 'localhost.evil.example' }]])('refuses %o', async headers => {
     expect((await call('GET', '/api/projects', undefined, headers)).statusCode).toBe(403)
   })
-  it('needs the key, which the link from the terminal hands to the browser', async () => {
-    for (const cookie of ['', 'underpine=wrong', `other=${key}`]) expect((await call('GET', '/api/projects', undefined, { cookie })).statusCode).toBe(401)
-    expect((await call('GET', '/enter?key=wrong', undefined, { cookie: '' })).statusCode).toBe(401)
-    const r = await call('GET', `/enter?key=${key}`, undefined, { cookie: '' })
-    expect(r.headers['set-cookie']).toMatch(/HttpOnly; SameSite=Strict/)
-    expect((await call('GET', '/api/projects', undefined, { cookie: String(r.headers['set-cookie']).split(';')[0] })).statusCode).toBe(200)
+  it('needs the key, however the address is written', async () => {
+    for (const url of ['/api/projects', '/%61pi/projects', '/ap%69/projects', '//localhost/api/projects', 'http://localhost:4747/api/projects', '/api/projects/']) {
+      for (const wrong of ['', 'wrong', key + 'k']) {
+        const r = await call('GET', url, undefined, { 'x-underpine-key': wrong })
+        expect([401, 404], `${url} ${wrong}`).toContain(r.statusCode)
+      }
+    }
+    expect((await call('GET', '/%61pi/projects')).statusCode).toBe(200)
   })
   it('refuses form posts', async () => {
-    const r = await app.inject({ method: 'POST', url: '/api/projects', payload: '{"name":"x"}', headers: { host: 'localhost', cookie: `underpine=${key}`, 'content-type': 'text/plain' } })
+    const r = await app.inject({ method: 'POST', url: '/api/projects', payload: '{"name":"x"}', headers: { host: 'localhost', 'x-underpine-key': key, 'content-type': 'text/plain' } })
     expect(r.statusCode).toBe(415)
   })
 })
@@ -129,7 +131,7 @@ it('makes registry data safe for LaTeX', () => {
     .toEqual({ title: 'A \\& B 5\\% \\& C', url: 'https://x.y/a%20b' })
 })
 it('refuses active code and broken braces from a registry', () => {
-  for (const title of ['\\immediate\\write18{id}', 'A {<b }> c', '\\input{x}', '^^5cinput x']) expect(() => clean({ type: 'a', key: 'k', fields: { title } }), title).toThrow()
+  for (const title of ['\\immediate\\write18{id}', 'A {<b }> c', '\\input{x}', '^^5cinput x', '\\InputIfFileExists{|id}{}{}', '\\@@input|id', 'x\\']) expect(() => clean({ type: 'a', key: 'k', fields: { title } }), title).toThrow()
   expect(clean({ type: 'a', key: 'k', fields: { title: 'The $\\alpha$ of G{\\"o}del', pages: '1–2' } }).fields).toEqual({ title: 'The $\\alpha$ of G{\\"o}del', pages: '1--2' })
   const began = Date.now()
   clean({ type: 'a', key: 'k', fields: { title: '<a'.repeat(80_000) } })

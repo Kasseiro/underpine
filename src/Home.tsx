@@ -16,7 +16,7 @@ function when(time: number) {
 export function SetupNotice({ status }: { status: Status }) {
   const { tools } = status
   if (tools.latexmk && tools.pdflatex) {
-    return status.sandbox ? null : <div className="banner" role="status"><p>Documents compile without a sandbox, so only open projects from people you trust. On Linux, installing the <strong>bubblewrap</strong> package turns the sandbox on.</p></div>
+    return status.sandbox ? null : <div className="banner" role="status"><p>Documents compile without a sandbox, which lets them read any file you can. Only open projects from people you trust. On Linux, installing the <strong>bubblewrap</strong> package turns the sandbox on.</p></div>
   }
   return (
     <div className="banner" role="status">

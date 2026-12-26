@@ -39,8 +39,15 @@ async function get(url: string, accept: string): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-/** Commands that do things instead of describing text. They have no place in a reference. */
-const active = /\\(immediate|write|read|input|include|open(in|out)|close(in|out)|directlua|latelua|lua\w*|catcode|csname|scantokens|special|pdf\w+|ShellEscape|[egx]?def|let|futurelet|(re)?newcommand|providecommand|AtBegin\w+|AtEnd\w+|every\w+|loop|usepackage|RequirePackage)(?![a-zA-Z])|\^\^/
+/** The commands a reference may contain: accents, letters, formatting and common symbols. */
+const harmless = new Set(`c v u H k r b d t i j l L o O ae AE oe OE aa AA ss emph textit textbf textsc textrm textsf texttt textsuperscript textsubscript
+  mathrm mathbf mathit mathsf mathcal mathbb mathfrak text sqrt frac times pm mp sim simeq approx le leq ge geq ll gg neq to rightarrow leftarrow leftrightarrow
+  infty partial nabla cdot circ bullet star ast prime ell hbar degree dots ldots cdots textendash textemdash textquoteright textquoteleft textregistered texttrademark
+  mathplus mathminus overline bar hat tilde vec dot
+  alpha beta gamma delta epsilon varepsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi varphi chi psi omega
+  Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega`.split(/\s+/))
+const isHarmless = (value: string) => !value.includes('^^') && [...value.matchAll(/\\([a-zA-Z@]+|[\s\S]|$)/g)]
+  .every(([, name]) => (/^[a-zA-Z@]/.test(name) ? harmless.has(name) : /^["'`^~=.&%$#_{} ,-]$/.test(name)))
 
 /** Registries send HTML entities and bare ampersands that LaTeX cannot take. */
 export function clean(entry: EntryDraft): EntryDraft {
@@ -49,7 +56,7 @@ export function clean(entry: EntryDraft): EntryDraft {
   for (const [name, value] of Object.entries(entry.fields)) {
     let v = value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/<\/?[a-z][^<>]*>/gi, '').replace(/\s+/g, ' ').trim()
     if (!verbatim.has(name)) v = v.replace(/(^|[^\\])([&%#])/g, '$1\\$2')
-    if (!balanced(v) || active.test(v)) throw new HttpError(502, `The answer has something unusual in the field “${name}”, so it was not used. Add this reference by hand.`)
+    if (!balanced(v) || !isHarmless(v)) throw new HttpError(502, `The answer has something unusual in the field “${name}”, so it was not used. Add this reference by hand.`)
     if (name === 'pages') v = v.replace(/[–—]/g, '--')
     if (v) fields[name] = v
   }

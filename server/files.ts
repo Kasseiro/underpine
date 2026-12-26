@@ -210,7 +210,7 @@ export async function createProject(name: string, template: string) {
   await mkdir(target).catch(e => { throw e.code === 'EEXIST' ? new HttpError(409, `“${name}” already exists.`) : e })
   for (const f of await listFiles(from)) {
     if (f.kind === 'folder') await mkdir(join(target, f.path), { recursive: true })
-    else await copyFile(join(from, f.path), join(target, f.path), constants.COPYFILE_EXCL)
+    else if ((await lstat(join(from, f.path))).isFile()) await copyFile(join(from, f.path), join(target, f.path), constants.COPYFILE_EXCL)
   }
 }
 

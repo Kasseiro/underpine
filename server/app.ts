@@ -20,7 +20,7 @@ const query = (...names: string[]) => ({ schema: { querystring: { type: 'object'
 
 type P = { Params: { name: string } }
 
-export async function createApp({ key, webFolder, cookie = 'underpine' }: { key: string; webFolder?: string; cookie?: string }) {
+export async function createApp({ key, webFolder }: { key: string; webFolder?: string }) {
   const app = Fastify({ bodyLimit: 64 * 1024 * 1024 })
   const root = (r: { params: unknown }) => files.projectRoot((r.params as { name: string }).name)
 
@@ -30,10 +30,12 @@ export async function createApp({ key, webFolder, cookie = 'underpine' }: { key:
     const { host, origin } = request.headers
     if (!localHost.test(host ?? '')) throw new HttpError(403, 'Underpine only answers on localhost.')
     if (origin && !(URL.canParse(origin) && new URL(origin).host === host)) throw new HttpError(403, 'Requests from other sites are refused.')
-    if (request.headers['sec-fetch-site'] === 'cross-site' && !request.url.startsWith('/enter?')) throw new HttpError(403, 'Requests from other sites are refused.')
-    // Being on this computer is not enough: other accounts can reach the port too.
-    const given = new RegExp(`(?:^|; )${cookie}=([\\w-]+)`).exec(request.headers.cookie ?? '')?.[1] ?? ''
-    if (request.url.startsWith('/api/') && !sameKey(given, key)) throw new HttpError(401, 'Open Underpine with the link shown in the terminal where it was started.')
+    if (request.headers['sec-fetch-site'] === 'cross-site' && request.routeOptions.url?.startsWith('/api/')) throw new HttpError(403, 'Requests from other sites are refused.')
+    // Being on this computer is not enough: other accounts can reach the port too. The matched route
+    // decides, not the text of the address, which can spell the same route in many ways.
+    if (request.routeOptions.url?.startsWith('/api/') && !sameKey(String(request.headers['x-underpine-key'] ?? ''), key)) {
+      throw new HttpError(401, 'Open Underpine with the link shown in the terminal where it was started.')
+    }
   })
   app.addHook('onSend', async (_, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff').header('X-Frame-Options', 'DENY')
@@ -45,14 +47,6 @@ export async function createApp({ key, webFolder, cookie = 'underpine' }: { key:
   })
   app.removeContentTypeParser('text/plain')
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_, data, done) => done(null, data))
-
-  app.get<{ Querystring: { key: string } }>('/enter', query('key'), async (r, reply) => {
-    if (!sameKey(r.query.key, key)) throw new HttpError(401, 'This link is out of date. Use the one shown in the terminal where Underpine was started.')
-    return reply.header('Set-Cookie', `${cookie}=${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`)
-      .header('Referrer-Policy', 'no-referrer').header('Cache-Control', 'no-store')
-      // A page that moves on by itself, because a redirect from another site would leave out the new cookie.
-      .type('text/html').send('<!doctype html><meta http-equiv="refresh" content="0;url=/"><title>Underpine</title>')
-  })
 
   app.get('/api/status', async (): Promise<Status> => ({
     tools: await findTools(), sandbox: await sandboxWorks(), projectsFolder: files.folders.projects, templates: await files.listTemplates(),
@@ -124,11 +118,10 @@ export async function createApp({ key, webFolder, cookie = 'underpine' }: { key:
     else stopAfterPass(at)
     return {}
   })
-  app.get<P & { Querystring: { download?: string } }>('/api/projects/:name/pdf', async (r, reply) => {
+  app.get<P>('/api/projects/:name/pdf', async (r, reply) => {
     const at = await root(r)
     const pdf = pdfPath(at, (await files.readConfig(at)).mainFile || 'none')
     if (!await stat(pdf).catch(() => null)) throw new HttpError(404, 'There is no PDF yet.')
-    if (r.query.download) reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent((r.params as { name: string }).name)}.pdf`)
     return reply.header('Cache-Control', 'no-store').type('application/pdf').send(createReadStream(pdf))
   })
   app.get<P & { Querystring: { path: string; line: string } }>('/api/projects/:name/to-pdf', query('path', 'line'), async r => {

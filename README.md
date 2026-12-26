@@ -27,9 +27,8 @@ npm install
 npm start
 ```
 
-Open the link it prints. The link holds a private key that signs your browser in;
-after the first time, <http://localhost:4747> is enough. Projects are kept in
-`~/Underpine`. To open
+Open the link it prints. It holds a private key, and there is a new one each time
+you start Underpine. Projects are kept in `~/Underpine`. To open
 existing work, copy its folder there.
 
 ## What it does
@@ -77,7 +76,8 @@ looking up a reference you ask for, at doi.org, arxiv.org or openlibrary.org.
 A document from someone else can contain code. On Linux with
 [bubblewrap](https://github.com/containers/bubblewrap), documents compile in a
 sandbox with no network, no view of your home folder, and no way to change your
-files. Without bubblewrap, only TeX's own, weaker limits apply.
+files. Without bubblewrap, a document can read any file you can, so only
+open projects from people you trust.
 
 Some packages, such as `minted`, need to run other programs. You can allow that
 for one project in Settings, which also turns the sandbox off for it. Only do so

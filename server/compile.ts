@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { constants, copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { constants, lstat, mkdir, open, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { parseBibLog, parseLog } from '../shared/log.ts'
@@ -68,6 +68,16 @@ export const pdfVersion = (root: string, main: string) =>
   stat(pdfPath(root, main)).then(s => (s.size ? `${Math.round(s.mtimeMs)}-${s.size}` : null), () => null)
 
 const regular = (path: string) => lstat(path).then(s => (s.isFile() && s.size ? s : null), () => null)
+/** Opens a file made by a document. A link could lead anywhere, so it is not followed. */
+const openMade = (path: string) => open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+
+async function copyMade(from: string, to: string) {
+  const file = await openMade(from)
+  try {
+    if (!(await file.stat()).isFile()) throw new Error('Not an ordinary file')
+    await writeFile(to, file.createReadStream({ autoClose: false }))
+  } finally { await file.close() }
+}
 
 /** Puts a new PDF and its SyncTeX data in view. */
 async function publish(from: string, shown: string, began: number): Promise<'new' | 'same' | 'none'> {
@@ -78,7 +88,7 @@ async function publish(from: string, shown: string, began: number): Promise<'new
   if (old && (made.mtimeMs < began || Math.abs(old.mtimeMs - made.mtimeMs) < 2)) return 'same'
   await mkdir(dirname(shown), { recursive: true })
   const next = join(dirname(shown), 'next.pdf')
-  await copyFile(from + '.pdf', next, constants.COPYFILE_FICLONE)
+  await copyMade(from + '.pdf', next)
   // The next pass may have started writing while we copied.
   const file = await open(next)
   const tail = Buffer.alloc(32)
@@ -87,7 +97,7 @@ async function publish(from: string, shown: string, began: number): Promise<'new
   if (!tail.includes('%%EOF')) { await rm(next, { force: true }); return 'none' }
   await utimes(next, made.atime, made.mtime)
   const synctex = shown.replace(/pdf$/, 'synctex.gz')
-  if (await regular(from + '.synctex.gz')) await copyFile(from + '.synctex.gz', next + '.gz', constants.COPYFILE_FICLONE).then(() => rename(next + '.gz', synctex))
+  if (await regular(from + '.synctex.gz')) await copyMade(from + '.synctex.gz', next + '.gz').then(() => rename(next + '.gz', synctex))
   else await rm(synctex, { force: true })
   await rename(next, shown)
   return 'new'
@@ -98,9 +108,10 @@ async function readLog(path: string): Promise<string> {
   const info = await regular(path)
   if (!info) return ''
   const part = 3_000_000
-  if (info.size <= part * 2) return readFile(path, 'utf8')
-  const file = await open(path)
+  const file = await openMade(path).catch(() => null)
+  if (!file) return ''
   try {
+    if (info.size <= part * 2) return await file.readFile('utf8')
     const [head, tail] = [Buffer.alloc(part), Buffer.alloc(part)]
     await file.read(head, 0, part, 0)
     await file.read(tail, 0, part, info.size - part)
@@ -108,16 +119,25 @@ async function readLog(path: string): Promise<string> {
   } finally { await file.close() }
 }
 
+type BiberUse = 'yes' | 'local' | 'no'
 /**
  * latexmk hands file names chosen by the document to a shell. These replacements start its helpers
- * directly instead, and leave out Biber where it could run code from the document.
+ * directly instead. Without a sandbox, Biber is also left out where it could run code from the
+ * document, or fetch an address and so send away what the document has read.
  */
-const helpers = (allowBiber: boolean) => [
+const helpers = (biber: BiberUse) => [
   'sub direct { return system { $_[0] } @_; }',
   'sub no_biber { print "Underpine: Biber was not started.\\n"; return 1; }',
+  `sub local_biber {
+    open(my $file, "<", $_[-1]) or return no_biber();
+    local $/; my $text = <$file>; close($file);
+    $text =~ s/xmlns:bcf="https:\\/\\/sourceforge\\.net\\/projects\\/biblatex"//;
+    return no_biber() if $text =~ /:\\/\\/|&#|<!DOCTYPE|<!ENTITY|\\0|encoding="(?!utf-8")/i;
+    return direct(@_);
+  }`,
   '$makeindex = "internal direct makeindex %O -o %D %S";',
   '$bibtex = "internal direct bibtex %O %B";',
-  allowBiber ? '$biber = "internal direct biber %O %S";' : '$biber = "internal no_biber";',
+  { yes: '$biber = "internal direct biber %O %S";', local: '$biber = "internal local_biber biber %O %S";', no: '$biber = "internal no_biber";' }[biber],
 ].join(' ')
 
 export interface CompileOptions { trusted: boolean; chapter?: string | null }
@@ -140,7 +160,14 @@ async function compileNow(root: string, config: ProjectConfig, options: CompileO
   const files = await listFiles(root)
   await mkdir(join(out, 'tex'), { recursive: true })
   // \include writes chapter files into matching subfolders, which must already exist.
-  for (const f of files) if (f.kind === 'folder') await mkdir(join(out, 'tex', f.path), { recursive: true })
+  for (const f of files) {
+    if (f.kind !== 'folder') continue
+    const at = join(out, 'tex', f.path)
+    const there = await lstat(at).catch(() => null)
+    if (there?.isDirectory()) continue
+    if (there) await rm(at)
+    await mkdir(at)
+  }
 
   // The name ends up on a command line, so anything unusual means compiling the whole document.
   const chapter = options.chapter && /^[\w][\w./-]*$/.test(options.chapter) ? options.chapter : null
@@ -164,10 +191,10 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
   await writeFile(modeFile, mode)
 
   const tex = join(out, 'tex')
-  const biberAllowed = trusted || await sandboxWorks() || await biberIsSafe()
+  const biber: BiberUse = trusted || await sandboxWorks() ? 'yes' : await biberIsSafe() ? 'local' : 'no'
   const engine = { pdflatex: '-pdf', xelatex: '-pdfxe', lualatex: '-pdflua' }[config.engine]
   const args = [
-    ...(trusted ? ['-shell-escape'] : ['-norc', '-no-shell-escape', '-e', helpers(biberAllowed)]),
+    ...(trusted ? ['-shell-escape'] : ['-norc', '-no-shell-escape', '-e', helpers(biber)]),
     engine, '-f', '-interaction=nonstopmode', '-file-line-error', '-synctex=1', `-outdir=${tex}`,
     ...(startOver ? ['-g'] : []),
     ...(chapter ? [`-usepretex=\\includeonly{${chapter}}`] : []),
@@ -178,7 +205,7 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
   const shown = pdfPath(root, config.mainFile)
   const command = trusted
     ? { file: 'latexmk', args, env: { ...process.env, max_print_line: '10000' } }
-    : await confined(['latexmk', ...args], { root, writable: [tex], readonly: fast ? [fast.folder] : [] }, fast?.env)
+    : await confined(['latexmk', ...args], { root, cache: join(out, 'texmf-var'), writable: [tex], readonly: fast ? [fast.folder] : [] }, fast?.env)
   const began = Date.now()
   const child = spawn(command.file, command.args, { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: command.env })
   let output = ''
@@ -231,8 +258,10 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
   const issues = parseLog(log, root, files.filter(f => f.kind === 'file').map(f => f.path))
   // The bibliography log stays behind when a document stops having one.
   if (/\.bbl\b/.test(log)) issues.push(...parseBibLog(await readLog(base + '.blg')))
-  if (!biberAllowed && output.includes('Underpine: Biber was not started.')) {
-    issues.push({ level: 'error', message: 'The bibliography was left out. This version of Biber can run code from a document. Install bubblewrap (the “bubblewrap” package) or Biber 2.24, or trust this project in Settings.' })
+  if (biber !== 'yes' && output.includes('Underpine: Biber was not started.')) {
+    issues.push({ level: 'error', message: biber === 'local'
+      ? 'The bibliography was left out because it uses a web address, which could send your files away. Install the bubblewrap package, or trust this project in Settings.'
+      : 'The bibliography was left out because this version of Biber can run code from a document. Install the bubblewrap package or Biber 2.24, or trust this project in Settings.' })
   }
   const errors = issues.some(i => i.level === 'error')
   if (code !== 0 && !errors) issues.unshift({ level: 'error', message: 'The compiler stopped without naming a line. The full log has the details.' })

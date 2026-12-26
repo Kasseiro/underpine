@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { findDuplicates, parseBib, type BibEntry } from '../shared/bibtex.ts'
 import { chapterOf, includes, indexSources, outline, type Heading, type ProjectIndex } from '../shared/latex.ts'
 import type { CompileResult, FileEntry, PdfBox, ProjectConfig, ProjectEvent, Settings, Source } from '../shared/types.ts'
-import { api, ApiError, projectApi } from './api.ts'
+import { api, ApiError, listen, projectApi } from './api.ts'
 
 /** Minimal observable: components re-render when `changed` is called. */
 export class Observable {
@@ -183,16 +183,15 @@ export class ProjectStore extends Observable {
     void this.refresh().then(() => {
       if (!this.current) this.open(this.config.mainFile || [...this.sources.keys()][0] || '')
     })
-    const events = new EventSource(this.api.eventsUrl)
-    events.onmessage = e => {
-      const event = JSON.parse(e.data) as ProjectEvent
+    const stopListening = listen(this.api.eventsUrl, data => {
+      const event = JSON.parse(data) as ProjectEvent
       if (event.type === 'changed') void this.refresh()
       // The first pass is worth showing while later ones settle the references.
       else if (this.compiling) { this.pdfVersion = event.version; this.changed() }
-    }
+    }, () => void this.refresh())
     return () => {
       this.active = false
-      events.close()
+      stopListening()
       clearTimeout(this.compileTimer)
       void this.saveAll().then(() => {
         const [path] = this.dirtyPaths()

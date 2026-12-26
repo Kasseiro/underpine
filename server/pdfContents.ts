@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { readFileSync, statSync } from 'node:fs'
+import { parentPort, workerData } from 'node:worker_threads'
 import { inflateSync } from 'node:zlib'
 
 const hash = (data: string | Buffer) => createHash('sha256').update(data).digest('base64url')
@@ -7,7 +9,9 @@ const hash = (data: string | Buffer) => createHash('sha256').update(data).digest
  * A fingerprint of everything in a pdfTeX file except what may differ between two equal
  * documents: object numbers, font numbers and the file ID. Throws on a file it cannot read.
  */
-export function pdfContents(pdf: Buffer): string {
+function pdfContents(pdf: Buffer): string {
+  /** What all streams together may unpack to. A few bytes can otherwise grow to gigabytes. */
+  let budget = 100_000_000
   const text = pdf.toString('latin1')
   const objects = new Map<string, { dict: string; stream?: Buffer }>()
   const start = /(?:^|\n)(\d+) 0 obj\s/g
@@ -24,7 +28,8 @@ export function pdfContents(pdf: Buffer): string {
     const raw = pdf.subarray(end.lastIndex, end.lastIndex + length)
     start.lastIndex = end.lastIndex + length
     if (/\/Type\s*\/XRef/.test(dict)) { objects.set(m[1], { dict }); continue }
-    const stream = /\/FlateDecode/.test(dict) && !/\/DecodeParms/.test(dict) ? inflateSync(raw) : raw
+    const stream = /\/FlateDecode/.test(dict) && !/\/DecodeParms/.test(dict) ? inflateSync(raw, { maxOutputLength: Math.max(1, budget) }) : raw
+    budget -= stream.length
     if (!/\/Type\s*\/ObjStm/.test(dict)) { objects.set(m[1], { dict, stream }); continue }
     const first = Number(/\/First (\d+)/.exec(dict)?.[1])
     const inner = stream.toString('latin1')
@@ -36,8 +41,8 @@ export function pdfContents(pdf: Buffer): string {
   if (!objects.size) throw new Error('No objects found')
 
   const plain = (dict: string) => dict
-    .replace(/\b\d+ 0 R\b/g, 'R').replace(/\/(Length|Size|Index|W)\s*(\[[^\]]*\]|\d+)/g, '')
-    .replace(/\/Name \/F\d+/g, '').replace(/\/ID\s*\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim()
+    .replace(/\b\d+ 0 R\b/g, 'R').replace(/\/(Length|Size|Index|W)\s*(\[[^[\]]*\]|\d+)/g, '')
+    .replace(/\/Name \/F\d+/g, '').replace(/\/ID\s*\[[^[\]]*\]/g, '').replace(/\s+/g, ' ').trim()
   // pdfTeX calls fonts /F1, /F2 and so on; use the font itself instead.
   const fonts = new Map<string, string>()
   for (const { dict } of objects.values()) {
@@ -51,3 +56,7 @@ export function pdfContents(pdf: Buffer): string {
       .replace(/(0 g 0 G\n)+/g, '$1'), 'latin1')) : ''))
   return hash(parts.sort().join('\n'))
 }
+
+const [a, b] = workerData as [string, string]
+const small = [a, b].every(f => statSync(f).size < 20_000_000)
+parentPort!.postMessage(small && pdfContents(readFileSync(a)) === pdfContents(readFileSync(b)))

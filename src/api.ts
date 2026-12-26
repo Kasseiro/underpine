@@ -1,4 +1,5 @@
 import type { CompileResult, OpenedProject, PdfBox, ProjectConfig, ProjectInfo, Settings, Status } from '../shared/types.ts'
+import { keyHeader } from './key.ts'
 
 export class ApiError extends Error {
   status: number
@@ -14,7 +15,7 @@ async function request<T>(method: string, url: string, data?: unknown): Promise<
   try {
     response = await fetch(url, {
       method,
-      headers: data === undefined ? {} : { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' },
+      headers: { ...keyHeader(), ...(data === undefined ? {} : { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' }) },
       body: data === undefined ? undefined : binary ? data : JSON.stringify(data),
     })
   } catch {
@@ -23,6 +24,38 @@ async function request<T>(method: string, url: string, data?: unknown): Promise<
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new ApiError(response.status, result.message ?? `The request failed (${response.status}).`)
   return result as T
+}
+
+/** Fetches a file as an address that images and downloads can use. Revoke it when done. */
+export async function objectUrl(url: string, type?: string): Promise<string> {
+  const response = await fetch(url, { headers: keyHeader() })
+  if (!response.ok) throw new ApiError(response.status, (await response.json().catch(() => ({}))).message ?? 'The file could not be read.')
+  const data = await response.blob()
+  return URL.createObjectURL(type ? new Blob([data], { type }) : data)
+}
+
+/** Listens to server-sent events and reconnects when the connection drops. Returns a function that stops it. */
+export function listen(url: string, onEvent: (data: string) => void, onReconnect: () => void): () => void {
+  const stopping = new AbortController()
+  void (async () => {
+    for (let round = 0; !stopping.signal.aborted; round++) {
+      try {
+        const response = await fetch(url, { headers: keyHeader(), signal: stopping.signal })
+        if (!response.ok || !response.body) throw new Error('No events')
+        if (round) onReconnect()
+        let text = ''
+        for (const reader = response.body.pipeThrough(new TextDecoderStream()).getReader(); ; ) {
+          const { value, done } = await reader.read()
+          if (done) break
+          const events = (text + value).split('\n\n')
+          text = events.pop()!
+          for (const e of events) if (e.startsWith('data: ')) onEvent(e.slice(6))
+        }
+      } catch { /* try again below */ }
+      await new Promise(r => setTimeout(r, 2000))
+    }
+  })()
+  return () => stopping.abort()
 }
 
 export const api = {

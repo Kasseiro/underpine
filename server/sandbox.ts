@@ -27,12 +27,17 @@ let probe: Promise<boolean> | undefined
 /** Some systems have bubblewrap but do not let ordinary users run it, so try it once. */
 export const sandboxWorks = () => (probe ??= run('bwrap', [...isolate, 'true']).then(() => true, () => false))
 
-let biber: Promise<boolean> | undefined
+/** Some builds of Biber unpack themselves on first use. This is done here, away from any document. */
+const biberFolder = join(folders.cache, 'biber')
+let biber: Promise<string> | undefined
+const biberVersion = () => (biber ??= mkdir(biberFolder, { recursive: true })
+  .then(() => run('biber', ['--version'], { env: { ...process.env, PAR_GLOBAL_TMPDIR: biberFolder } })).then(r => r.stdout, () => ''))
+
 /** Older versions of Biber run Perl code found in a document. 2.24 is known not to. */
-export const biberIsSafe = () => (biber ??= run('biber', ['--version']).then(({ stdout }) => {
-  const [, major, minor] = /version: (\d+)\.(\d+)/.exec(stdout) ?? []
+export async function biberIsSafe(): Promise<boolean> {
+  const [, major, minor] = /version: (\d+)\.(\d+)/.exec(await biberVersion()) ?? []
   return Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 24)
-}, () => true))
+}
 
 let trees: Promise<string[]> | undefined
 /** Where TeX and the user's fonts live, for when that is inside a folder the sandbox hides. */
@@ -51,15 +56,13 @@ const readable = () => (trees ??= (async () => {
 const kept = /^(PATH|HOME|USER|LANG|LANGUAGE|LC_\w+|TZ|TEX\w*|BIBINPUTS|BSTINPUTS|MF\w*|SOURCE_DATE_EPOCH|FORCE_SOURCE_DATE)$/
 
 export interface Command { file: string; args: string[]; env: NodeJS.ProcessEnv }
-export interface Access { root: string; writable: string[]; readonly?: string[] }
+export interface Access { root: string; cache: string; writable: string[]; readonly?: string[] }
 
 /** Prepares a command for an untrusted project. Everything it may touch has to be listed. */
-export async function confined(command: string[], { root, writable, readonly = [] }: Access, extra: NodeJS.ProcessEnv = {}): Promise<Command> {
-  // Font caches are shared by untrusted projects only, so they cannot plant anything in the user's own.
-  // Some builds of Biber unpack themselves on first use, which takes seconds, so that is kept there too.
-  const cache = join(folders.cache, 'texmf-var')
-  await mkdir(cache, { recursive: true })
-  const env: NodeJS.ProcessEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => kept.test(k))), ...extra, TEXMFVAR: cache, PAR_GLOBAL_TMPDIR: cache, max_print_line: '10000' }
+export async function confined(command: string[], { root, cache, writable, readonly = [] }: Access, extra: NodeJS.ProcessEnv = {}): Promise<Command> {
+  // TeX may write to its font cache, so no two projects share one.
+  await Promise.all([mkdir(cache, { recursive: true }), biberVersion()])
+  const env: NodeJS.ProcessEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => kept.test(k))), ...extra, TEXMFVAR: cache, PAR_GLOBAL_TMPDIR: biberFolder, max_print_line: '10000' }
   // A document that never stops writing should not fill the disk.
   const limited = await findProgram('prlimit') ? ['prlimit', '--fsize=1000000000', '--', ...command] : command
   if (!await sandboxWorks()) return { file: limited[0], args: limited.slice(1), env }
@@ -69,7 +72,7 @@ export async function confined(command: string[], { root, writable, readonly = [
     file: 'bwrap',
     args: [
       ...isolate, ...hidden.sort((a, b) => a.length - b.length).flatMap(p => ['--tmpfs', p]), '--dir', homedir(),
-      ...bind('--ro-bind', [...await readable(), root, ...readonly]), ...bind('--bind', [cache, ...writable]),
+      ...bind('--ro-bind', [...await readable(), biberFolder, root, ...readonly]), ...bind('--bind', [cache, ...writable]),
       '--chdir', root, '--', ...limited,
     ],
     env,

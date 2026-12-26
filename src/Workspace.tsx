@@ -2,6 +2,7 @@ import { ArrowLeft, BookMarked, Columns2, Files as FilesIcon, FileText, LocateFi
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { countWords } from '../shared/latex.ts'
 import { isImageFile, type Status } from '../shared/types.ts'
+import { objectUrl } from './api.ts'
 import { Editor } from './Editor.tsx'
 import { Files, Outline } from './Files.tsx'
 import { SetupNotice } from './Home.tsx'
@@ -9,7 +10,7 @@ import { PdfView } from './PdfView.tsx'
 import { References } from './References.tsx'
 import { Search } from './Search.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
-import { projectStore, useStore } from './store.ts'
+import { projectStore, report, useStore } from './store.ts'
 
 type Panel = 'files' | 'search' | 'references'
 type Layout = 'both' | 'source' | 'pdf'
@@ -20,6 +21,17 @@ function Divider({ label, value, min, max, onChange }: { label: string; value: n
     onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId) }}
     onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onChange(e.clientX, 0) }}
     onKeyDown={e => { if (e.key === 'ArrowLeft') onChange(null, -1); if (e.key === 'ArrowRight') onChange(null, 1) }} />
+}
+
+function Picture({ url, name }: { url: string; name: string }) {
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    let made = ''
+    let live = true
+    objectUrl(url).then(u => { made = u; if (live) setSrc(u); else URL.revokeObjectURL(u) }, report)
+    return () => { live = false; if (made) URL.revokeObjectURL(made) }
+  }, [url])
+  return <div className="image">{src && <img src={src} alt={name} />}</div>
 }
 
 export function Workspace({ name, status, dark }: { name: string; status: Status; dark: boolean }) {
@@ -90,7 +102,7 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
             </div>
             <Editor store={store} dark={dark} />
             {text === undefined && store.current && (isImageFile(store.current)
-              ? <div className="image"><img src={store.api.rawUrl(store.current)} alt={store.current} /></div>
+              ? <Picture key={store.current} url={store.api.rawUrl(store.current)} name={store.current} />
               : <p className="empty">This file cannot be edited here. It is not UTF-8 text, it is too large, or it is a link to somewhere outside the project.</p>)}
           </section>
           {layout === 'both' && <Divider label="Source width" value={split} min={20} max={80} onChange={(x, step) => setSplit(old => {

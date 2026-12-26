@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cp, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
-import { pdfContents } from './pdfContents.ts'
+import { comparePdfs } from './comparePdfs.ts'
 import { confined, findProgram } from './sandbox.ts'
 
 type Stamp = [path: string, stamp: string]
@@ -52,7 +52,7 @@ export function stopTrials() {
 
 async function tex(root: string, folder: string, signal: AbortSignal, args: string[], env: Record<string, string> = {}): Promise<number | null> {
   // Lowest priority: the reader's own compiles come first.
-  const command = await confined(['nice', '-n', '19', 'pdflatex', '-interaction=nonstopmode', '-no-shell-escape', ...args], { root, writable: [folder] }, env)
+  const command = await confined(['nice', '-n', '19', 'pdflatex', '-interaction=nonstopmode', '-no-shell-escape', ...args], { root, cache: join(folder, '..', 'texmf-var'), writable: [folder] }, env)
   return new Promise(done => {
     const child = spawn(command.file, command.args, { cwd: root, stdio: 'ignore', env: command.env, signal, timeout: 60_000, killSignal: 'SIGKILL' })
     child.on('error', () => done(-1))
@@ -103,8 +103,9 @@ async function attempt(root: string, main: string, job: string, out: string, pas
   const [normal, fast] = await Promise.all([trial('normal', []), trial('fast', [`-fmt=up-${key}`], { TEXFORMATS: `${folder}:${process.env.TEXFORMATS ?? ''}` })])
   if (signal.aborted) return
   const used = await stampAll(await inputsOf(join(normal.to, `${job}.fls`), root, out))
-  const contents = async ({ to }: { to: string }) => pdfContents(await readFile(join(to, `${job}.pdf`))) + await sideFiles(to)
-  const same = normal.code === 0 && fast.code === 0 && await Promise.all([contents(normal), contents(fast)]).then(([a, b]) => a === b, () => false)
+  const pdfOf = ({ to }: { to: string }) => join(to, `${job}.pdf`)
+  const same = normal.code === 0 && fast.code === 0
+    && await sideFiles(normal.to) === await sideFiles(fast.to) && await comparePdfs(pdfOf(normal), pdfOf(fast))
   await Promise.all([rm(normal.to, { recursive: true, force: true }), rm(fast.to, { recursive: true, force: true }), rm(join(folder, 'build'), { recursive: true, force: true })])
   // Someone may have edited the document during the trial. Then a difference proves nothing; try again next time.
   if (!same && used.some(([, s]) => Number(s.split(':')[1]) >= began)) return

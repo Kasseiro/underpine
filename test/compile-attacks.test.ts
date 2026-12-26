@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { buildFolder } from '../server/compile.ts'
 import { sandboxWorks } from '../server/sandbox.ts'
 import { hasTex, project } from './compile.helper.ts'
 
@@ -11,7 +12,7 @@ const page = (body: string, head = '') => `\\documentclass{article}${head}\\begi
 
 it.skipIf(!hasTex)('does not run commands hidden in file names', { timeout: 60_000 }, async () => {
   const { app, call, compile, dir, at } = await project('Names', 'Blank')
-  const mark = join(process.env.UNDERPINE_CACHE!, 'texmf-var', 'ran')
+  const mark = join(buildFolder(dir, 'main.tex'), 'tex', 'ran')
   const write = (name: string, text: string) => `\\immediate\\openout\\w="${name}"\\immediate\\write\\w{${text}}\\immediate\\closeout\\w`
   writeFileSync(join(dir, 'main.tex'), page(`${write('q.sh', `touch ${mark}`)}${write('a`sh q.sh`.idx', '')}\\typeout{Writing index file a\`sh q.sh\`.idx}${write('b`sh q.sh`.aux', '\\string\\bibdata{x}\\string\\bibstyle{plain}\\string\\citation{y}')}\\makeatletter\\@input{b\`sh q.sh\`.aux}`, '\\newwrite\\w'))
   await compile()

@@ -3,6 +3,8 @@ import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import 'pdfjs-dist/web/pdf_viewer.css'
 import { useEffect, useRef, useState } from 'react'
+import { objectUrl } from './api.ts'
+import { keyHeader } from './key.ts'
 import { Problems } from './Problems.tsx'
 import { report, useStore, type ProjectStore } from './store.ts'
 
@@ -60,7 +62,7 @@ export function PdfView({ store }: { store: ProjectStore }) {
       setPage({ now: 1, of: 0 })
       return
     }
-    const task = pdfjs.getDocument({ url: `${store.api.pdfUrl}?v=${pdfVersion}` })
+    const task = pdfjs.getDocument({ url: `${store.api.pdfUrl}?v=${pdfVersion}`, httpHeaders: keyHeader() })
     let live = true
     let used = false
     task.promise.then(async pdf => {
@@ -116,6 +118,14 @@ export function PdfView({ store }: { store: ProjectStore }) {
     void store.showInSource(Number(div.dataset.pageNumber), (e.clientX - r.left - div.clientLeft) / view.viewport.scale, (e.clientY - r.top - div.clientTop) / view.viewport.scale)
   }
 
+  const download = async () => {
+    try {
+      const url = await objectUrl(store.api.pdfUrl)
+      Object.assign(document.createElement('a'), { href: url, download: `${store.name}.pdf` }).click()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (e) { report(e) }
+  }
+
   /** For the keyboard, where double-clicking is not possible. */
   const findSourceOfView = () => {
     const v = viewer.current
@@ -145,7 +155,7 @@ export function PdfView({ store }: { store: ProjectStore }) {
           <button className="icon" aria-label="Zoom out" title="Zoom out" onClick={() => viewer.current?.decreaseScale()}><Minus size={16} /></button>
           <button className="zoom" title="Fit to width" onClick={() => { viewer.current!.currentScaleValue = 'page-width' }}>{Math.round(scale * 100)}%</button>
           <button className="icon" aria-label="Zoom in" title="Zoom in" onClick={() => viewer.current?.increaseScale()}><Plus size={16} /></button>
-          <a className="icon" aria-label="Download PDF" title="Download PDF" href={`${store.api.pdfUrl}?download=1`}><Download size={16} /></a>
+          <button className="icon" aria-label="Download PDF" title="Download PDF" onClick={() => void download()}><Download size={16} /></button>
         </>}
       </div>
       {showProblems && <Problems store={store} />}
