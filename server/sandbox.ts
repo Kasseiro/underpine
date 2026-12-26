@@ -55,7 +55,7 @@ const readable = () => (trees ??= (async () => {
 })())
 
 /** Windows programs do not start without some of these. */
-const keptOnWindows = /^(SYSTEM(ROOT|DRIVE)|WINDIR|COMSPEC|PATHEXT|TEMP|TMP|USERPROFILE|(LOCAL)?APPDATA|PROGRAM(DATA|FILES.*))$/i
+const keptOnWindows = /^(SYSTEM(ROOT|DRIVE)|WINDIR|COMSPEC|PATHEXT|TEMP|TMP|USERPROFILE|(LOCAL)?APPDATA|PROGRAM(DATA|FILES.*)|PROCESSOR_ARCHITE\w+)$/i
 const kept = /^(PATH|HOME|USER|LANG|LANGUAGE|LC_\w+|TZ|TEX\w*|BIBINPUTS|BSTINPUTS|MF\w*|SOURCE_DATE_EPOCH|FORCE_SOURCE_DATE)$/i
 
 export interface Command { file: string; args: string[]; env: NodeJS.ProcessEnv }

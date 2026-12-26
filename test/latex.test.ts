@@ -56,6 +56,10 @@ it('finds the chapter a file belongs to', () => {
 })
 it('names the right command and file in awkward cases', () => {
   const log = '(./main.tex (./my chapter.tex\nLaTeX Warning: Hey on input line 2.\n\n)\n./main.tex:5: Undefined control sequence.\n\\my ->Hello \\oops \n                  \nl.5 \\my\n\n./ch (1).tex:3: Missing $ inserted.\nl.3 x\n)'
+  // The way TeX Live for Windows writes it.
+  expect(parseLog("c:/texlive/tex/babel.sty:44: Package babel Error: Unknown option 'x'.\nC:/Users/a/P/ch/one.tex:4: Hey.\nl.4 Hey", 'C:/Users/a/P')).toMatchObject([
+    { message: "Unknown option 'x'.", file: undefined, line: 44 }, { message: 'Hey.', file: 'ch/one.tex', line: 4 },
+  ])
   expect(parseLog(log, '', ['main.tex', 'my chapter.tex', 'ch (1).tex'])).toMatchObject([
     { message: 'Hey.', file: 'my chapter.tex', line: 2 }, { message: 'Undefined command \\oops', file: 'main.tex', line: 5 }, { message: 'Missing $ inserted.', file: 'ch (1).tex', line: 3 },
   ])

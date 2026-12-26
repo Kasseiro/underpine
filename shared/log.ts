@@ -25,7 +25,7 @@ export function parseLog(log: string, root = '', files: string[] = []): Issue[] 
 
     const located = oddName && /^:\d+: /.test(line.slice(oddName.length))
       ? [line, oddName, ...line.slice(oddName.length + 1).split(/: (.*)/s)]
-      : /^((?:\.{0,2}\/)?[^:()]*\.[a-zA-Z]+):(\d+): (.+)$/.exec(line)
+      : /^((?:[a-zA-Z]:)?[^:()]*\.[a-zA-Z]+):(\d+): (.+)$/.exec(line)
     const bare = located ? null : /^! (.+)$/.exec(line)
     if (located || bare) {
       let message = (located ? located[3] : bare![1]).trim()
@@ -41,7 +41,7 @@ export function parseLog(log: string, root = '', files: string[] = []): Issue[] 
           i = j + 1
           break
         }
-        if (/^! |^[^:()]*\.[a-zA-Z]+:\d+: /.test(lines[j])) break
+        if (/^! |^(?:[a-zA-Z]:)?[^:()]*\.[a-zA-Z]+:\d+: /.test(lines[j])) break
       }
       // The line after the error ends with the command, even when it hides inside a macro.
       if (/^Undefined control sequence/.test(message)) {
