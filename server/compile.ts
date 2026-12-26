@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { constants, lstat, mkdir, open, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { constants, cp, lstat, mkdir, open, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { parseBibLog, parseLog } from '../shared/log.ts'
@@ -12,12 +12,15 @@ import { biberIsSafe, confined, findProgram, sandboxWorks } from './sandbox.ts'
 
 const run = promisify(execFile)
 const timeLimit = 5 * 60_000
-interface Job { child: ChildProcess; done: Promise<unknown>; stopped: boolean; inPass: boolean; endAfterPass: boolean }
+interface Job { child: ChildProcess; done: Promise<unknown>; stopped: boolean; inPass: boolean; passBegan: number; endAfterPass: boolean }
 const running = new Map<string, Job>()
 /** The way TeX writes a path, on Windows as well. */
 const forTeX = (path: string) => path.replaceAll(sep, '/')
 /** Counts compile and stop requests per project, so that only the latest one goes on. */
 const latest = new Map<string, number>()
+/** How long the last whole pass took, and which projects had a pass cut short since. */
+const passTime = new Map<string, number>()
+const cutShort = new Set<string>()
 const supersede = (root: string) => { const n = (latest.get(root) ?? 0) + 1; latest.set(root, n); return n }
 
 /**
@@ -30,7 +33,7 @@ const jobName = (main: string) => basename(main).replace(/\.[^.]+$/, '')
 /** A new project may take the name of one that was deleted, and must not show its PDF. */
 export async function forget(root: string) {
   const { mainFile } = await readConfig(root)
-  await rm(buildFolder(root, mainFile), { recursive: true, force: true })
+  await rm(buildFolder(root, mainFile), { recursive: true, force: true, maxRetries: 5 })
 }
 
 /** A copy of the last PDF that was made, so a failed or running compile never takes it away. */
@@ -56,7 +59,11 @@ export function stopAfterPass(root: string) {
   const job = running.get(root)
   if (!job) return
   job.endAfterPass = true
-  if (!job.inPass) void stopRunning(root)
+  // Early in a long pass it is quicker to start again with the new text. Only once, or steady typing would never show anything.
+  const usual = passTime.get(root) ?? 0
+  const early = usual > 2000 && Date.now() - job.passBegan < usual * 0.4 && !cutShort.has(root)
+  if (early) cutShort.add(root)
+  if (!job.inPass || early) void stopRunning(root)
 }
 
 async function stopRunning(root: string) {
@@ -226,6 +233,10 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
     ...(fast ? [`-pdflatex=pdflatex -fmt=${fast.format} %O %S`] : []),
     `./${config.mainFile}`,
   ]
+  // A pass that is cut off leaves half-written files, and references need whole ones.
+  const whole = join(out, 'whole')
+  await rm(whole, { recursive: true, force: true })
+  const kept = await cp(tex, whole, { recursive: true, filter: from => !/\.(pdf|synctex\.gz)$/.test(from) }).then(() => true, () => false)
   const base = join(tex, jobName(config.mainFile))
   const shown = pdfPath(root, config.mainFile)
   const command = trusted
@@ -234,18 +245,20 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
   const began = Date.now()
   const child = spawn(command.file, command.args, { cwd: root, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: command.env })
   let output = ''
-  const job: Job = { child, done: Promise.resolve(), stopped: false, inPass: true, endAfterPass: false }
+  const job: Job = { child, done: Promise.resolve(), stopped: false, inPass: true, passBegan: began, endAfterPass: false }
   let passSeconds = 0
   let publishing: Promise<unknown> = Promise.resolve()
   const collect = (d: Buffer) => {
     const text = d.toString('utf8')
     const seam = output.slice(-30) + text
-    if (/Run number \d+ of rule '(pdf|xe|lua)latex/.test(output.slice(-60) + text)) job.inPass = true
+    if (/Run number \d+ of rule '(pdf|xe|lua)latex/.test(output.slice(-60) + text)) { job.inPass = true; job.passBegan = Date.now() }
     output = (output + text).slice(-200_000)
     // TeX prints this last, once the PDF of a pass is complete.
     if (/Transcript written on/.test(seam) && !/Transcript written on/.test(seam.slice(0, 30))) {
       passSeconds ||= (Date.now() - began) / 1000
       job.inPass = false
+      passTime.set(root, Date.now() - job.passBegan)
+      cutShort.delete(root)
       publishing = publishing.then(async () => {
         if (await publish(base, shown, began) === 'new') pdfReady.emit(root, await pdfVersion(root, config.mainFile))
       }).catch(() => {})
@@ -270,10 +283,9 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
 
   const seconds = (Date.now() - began) / 1000
   if (job.stopped) {
-    // TeX was cut off in the middle, so what it was writing may be half a file. Start clean next time.
     if (job.inPass) {
-      const left = await readdir(tex, { recursive: true, withFileTypes: true })
-      await Promise.all(left.filter(f => f.isFile() && !/\.(pdf|synctex\.gz)$/.test(f.name)).map(f => rm(join(f.parentPath, f.name), { force: true })))
+      await rm(tex, { recursive: true, force: true, maxRetries: 5 })
+      if (kept) await replace(whole, tex)
     }
     return { status: 'stopped', issues: timedOut ? [{ level: 'error', message: 'Stopped after 5 minutes. Look for an endless loop in the document.' }] : [], log: output, seconds, passSeconds, pdfVersion: await pdfVersion(root, config.mainFile) }
   }

@@ -21,7 +21,7 @@ jobs:
       - name: Install TeX Live and the sandbox
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends texlive-latex-extra texlive-publishers texlive-science texlive-bibtex-extra texlive-fonts-recommended texlive-luatex texlive-xetex texlive-lang-european texlive-lang-german lmodern latexmk biber bubblewrap ghostscript
+          sudo apt-get install -qy --no-install-recommends texlive-latex-extra texlive-publishers texlive-science texlive-bibtex-extra texlive-fonts-recommended texlive-luatex texlive-xetex texlive-plain-generic tex-gyre texlive-lang-european texlive-lang-german lmodern latexmk biber bubblewrap ghostscript
           # Ubuntu does not let ordinary programs make sandboxes unless this is off.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm ci

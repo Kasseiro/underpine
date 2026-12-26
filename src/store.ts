@@ -151,6 +151,7 @@ export class ProjectStore extends Observable {
 
   private active = false
   private timers = new Map<string, ReturnType<typeof setTimeout>>()
+  private unsavedSince = new Map<string, number>()
   private saves = new Map<string, Promise<void>>()
   private moving: Promise<unknown> = Promise.resolve()
   private compileTimer?: ReturnType<typeof setTimeout>
@@ -171,6 +172,8 @@ export class ProjectStore extends Observable {
     this.active = true
     void this.refresh().then(() => {
       if (!this.current) this.open(this.config.mainFile || [...this.sources.keys()][0] || '')
+      // The files may have changed since the last PDF. If not, this takes no time and brings back the list of problems.
+      if (settings.value.autoCompile) this.compileSoon(0)
     })
     const stopListening = listen(this.api.eventsUrl, data => {
       const event = JSON.parse(data) as ProjectEvent
@@ -258,13 +261,17 @@ export class ProjectStore extends Observable {
     this.edits++
     this.noteUnsaved()
     clearTimeout(this.timers.get(path))
-    if (!this.conflicts.has(path)) this.timers.set(path, setTimeout(() => void this.save(path), 400))
+    // Someone who types without a pause still gets saved, and sees the PDF follow.
+    if (!this.unsavedSince.has(path)) this.unsavedSince.set(path, this.editedAt)
+    const wait = Math.max(0, Math.min(400, this.unsavedSince.get(path)! + 2000 - this.editedAt))
+    if (!this.conflicts.has(path)) this.timers.set(path, setTimeout(() => void this.save(path), wait))
     this.changed()
   }
 
   /** Saves one after another per file, so an older save never lands on a newer one. */
   save(path: string): Promise<void> {
     clearTimeout(this.timers.get(path))
+    this.unsavedSince.delete(path)
     const run = async () => {
       await this.moving
       const s = this.sources.get(path)
