@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { constants, copyFile, lstat, mkdir, open, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { constants, copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { parseBibLog, parseLog } from '../shared/log.ts'
@@ -12,7 +12,8 @@ import { biberIsSafe, confined, findProgram, sandboxWorks } from './sandbox.ts'
 
 const run = promisify(execFile)
 const timeLimit = 5 * 60_000
-const running = new Map<string, { child: ChildProcess; done: Promise<unknown>; stopped: boolean }>()
+interface Job { child: ChildProcess; done: Promise<unknown>; stopped: boolean; inPass: boolean; endAfterPass: boolean }
+const running = new Map<string, Job>()
 /** Counts compile and stop requests per project, so that only the latest one goes on. */
 const latest = new Map<string, number>()
 const supersede = (root: string) => { const n = (latest.get(root) ?? 0) + 1; latest.set(root, n); return n }
@@ -39,6 +40,15 @@ export async function findTools(): Promise<Status['tools']> {
 export async function stopCompile(root: string) {
   supersede(root)
   await stopRunning(root)
+}
+
+/** Ends a compile at the next point where TeX is between passes and its files are whole. */
+export function stopAfterPass(root: string) {
+  supersede(root)
+  const job = running.get(root)
+  if (!job) return
+  job.endAfterPass = true
+  if (!job.inPass) void stopRunning(root)
 }
 
 async function stopRunning(root: string) {
@@ -172,18 +182,23 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
   const began = Date.now()
   const child = spawn(command.file, command.args, { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: command.env })
   let output = ''
+  const job: Job = { child, done: Promise.resolve(), stopped: false, inPass: true, endAfterPass: false }
   let passSeconds = 0
   let publishing: Promise<unknown> = Promise.resolve()
   const collect = (d: Buffer) => {
     const text = d.toString('utf8')
     const seam = output.slice(-30) + text
+    if (/Run number \d+ of rule '(pdf|xe|lua)latex/.test(output.slice(-60) + text)) job.inPass = true
     output = (output + text).slice(-200_000)
     // TeX prints this last, once the PDF of a pass is complete.
     if (/Transcript written on/.test(seam) && !/Transcript written on/.test(seam.slice(0, 30))) {
       passSeconds ||= (Date.now() - began) / 1000
+      job.inPass = false
       publishing = publishing.then(async () => {
         if (await publish(base, shown, began) === 'new') pdfReady.emit(root, await pdfVersion(root, config.mainFile))
       }).catch(() => {})
+      // The next pass has only just started and has not opened its files yet.
+      if (job.endAfterPass) void stopRunning(root)
     }
   }
   child.stdout.on('data', collect)
@@ -192,7 +207,7 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
     child.on('error', e => { output += e.message; finish(-1) })
     child.on('close', finish)
   })
-  const job = { child, done, stopped: false }
+  job.done = done
   running.set(root, job)
   let timedOut = false
   const timer = setTimeout(() => { timedOut = true; void stopRunning(root) }, timeLimit)
@@ -203,6 +218,11 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
 
   const seconds = (Date.now() - began) / 1000
   if (job.stopped) {
+    // TeX was cut off in the middle, so what it was writing may be half a file. Start clean next time.
+    if (job.inPass) {
+      const left = await readdir(tex, { recursive: true, withFileTypes: true })
+      await Promise.all(left.filter(f => f.isFile() && !/\.(pdf|synctex\.gz)$/.test(f.name)).map(f => rm(join(f.parentPath, f.name), { force: true })))
+    }
     return { status: 'stopped', issues: timedOut ? [{ level: 'error', message: 'Stopped after 5 minutes. Look for an endless loop in the document.' }] : [], log: output, seconds, passSeconds, pdfVersion: await pdfVersion(root, config.mainFile) }
   }
   const log = await readLog(base + '.log')

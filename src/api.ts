@@ -47,7 +47,7 @@ export function projectApi(name: string) {
     move: (from: string, to: string) => request('POST', `${at}/move`, { from, to }),
     trash: (path: string) => request('POST', `${at}/trash`, { path }),
     compile: (chapter: string | null) => request<CompileResult>('POST', `${at}/compile`, { chapter }),
-    stop: () => request('POST', `${at}/stop`),
+    stop: (when: 'now' | 'after pass') => request('POST', `${at}/stop`, { when }),
     toPdf: (path: string, line: number) => request<{ box: PdfBox | null }>('GET', `${at}/to-pdf?path=${encodeURIComponent(path)}&line=${line}`),
     toSource: (page: number, x: number, y: number) => request<{ place: { path: string; line: number } | null }>('GET', `${at}/to-source?page=${page}&x=${x}&y=${y}`),
     pdfUrl: `${at}/pdf`,

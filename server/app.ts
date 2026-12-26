@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import type { OpenedProject, ProjectConfig, ProjectEvent, Settings, Status } from '../shared/types.ts'
-import { compile, findTools, pdfPath, pdfReady, pdfToSource, pdfVersion, sourceToPdf, stopAll, stopCompile } from './compile.ts'
+import { compile, findTools, pdfPath, pdfReady, pdfToSource, pdfVersion, sourceToPdf, stopAfterPass, stopAll, stopCompile } from './compile.ts'
 import * as files from './files.ts'
 import { HttpError } from './files.ts'
 import { sameKey } from './key.ts'
@@ -118,7 +118,12 @@ export async function createApp({ key, webFolder, cookie = 'underpine' }: { key:
     const at = await root(r)
     return compile(at, await files.readConfig(at), { trusted: await files.isTrusted(at), chapter: r.body.chapter })
   })
-  app.post<P>('/api/projects/:name/stop', async r => { await stopCompile(await root(r)); return {} })
+  app.post<P & { Body: { when: string } }>('/api/projects/:name/stop', body({ when: { enum: ['now', 'after pass'] } }), async r => {
+    const at = await root(r)
+    if (r.body.when === 'now') await stopCompile(at)
+    else stopAfterPass(at)
+    return {}
+  })
   app.get<P & { Querystring: { download?: string } }>('/api/projects/:name/pdf', async (r, reply) => {
     const at = await root(r)
     const pdf = pdfPath(at, (await files.readConfig(at)).mainFile || 'none')

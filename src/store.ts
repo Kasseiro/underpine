@@ -376,7 +376,12 @@ export class ProjectStore extends Observable {
   async compile() {
     clearTimeout(this.compileTimer)
     if (!this.ready) return
-    if (this.compiling) { this.again = true; return }
+    if (this.compiling) {
+      // Newer edits matter more than settling the references of older ones.
+      if (!this.again) void this.api.stop('after pass').catch(() => {})
+      this.again = true
+      return
+    }
     this.compiling = true
     this.changed()
     try {
@@ -392,7 +397,7 @@ export class ProjectStore extends Observable {
     this.changed()
     if (this.again) { this.again = false; if (this.active) void this.compile() }
   }
-  async stop() { this.again = false; await this.api.stop().catch(report) }
+  async stop() { this.again = false; await this.api.stop('now').catch(report) }
 
   async showInPdf() {
     try {
