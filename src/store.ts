@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { findDuplicates, parseBib, type BibEntry } from '../shared/bibtex.ts'
 import { chapterOf, includes, indexSources, outline, type Heading, type ProjectIndex } from '../shared/latex.ts'
-import type { CompileResult, FileEntry, PdfBox, ProjectConfig, ProjectEvent, Settings, Source } from '../shared/types.ts'
+import type { CompileResult, FileEntry, OpenView, PdfBox, ProjectConfig, ProjectEvent, Settings, Source } from '../shared/types.ts'
 import { api, ApiError, listen, projectApi } from './api.ts'
 
 /** Minimal observable: components re-render when `changed` is called. */
@@ -185,7 +185,9 @@ export class ProjectStore extends Observable {
     })
     const stopListening = listen(this.api.eventsUrl, data => {
       const event = JSON.parse(data) as ProjectEvent
-      if (event.type === 'changed') void this.refresh()
+      if (event.type === 'changed') void this.refresh().then(outside => { if (outside && settings.value.autoCompile) this.compileSoon(800) })
+      else if (event.type === 'show') void this.refresh().then(() => { this.open(event.path, event.line); void this.showInPdf(event.line, true) })
+      else if (event.type === 'compiled') { this.result = event.result; this.pdfVersion = event.result.pdfVersion; this.changed() }
       // The first pass is worth showing while later ones settle the references.
       else if (this.compiling) { this.pdfVersion = event.version; this.changed() }
     }, () => void this.refresh())
@@ -205,8 +207,9 @@ export class ProjectStore extends Observable {
   content = (path: string) => this.sources.get(path)?.content
   private noteUnsaved() { if (this.dirtyPaths().length) unsaved.set(this.name, this); else unsaved.delete(this.name) }
 
-  /** Takes over what is on disk, except where there are unsaved edits. */
-  async refresh() {
+  /** Takes over what is on disk, except where there are unsaved edits. Says whether another program changed anything. */
+  async refresh(): Promise<boolean> {
+    let outside = false
     try {
       await this.moving
       let p, before
@@ -227,6 +230,7 @@ export class ProjectStore extends Observable {
         this.sources.set(path, opened(source))
         this.conflicts.delete(path)
         this.edits++
+        outside = this.loaded
       }
       const present = new Set([...Object.keys(p.sources), ...p.unchanged])
       for (const path of [...this.sources.keys()]) if (!present.has(path) && !this.isDirty(path)) { this.sources.delete(path); this.edits++ }
@@ -238,6 +242,7 @@ export class ProjectStore extends Observable {
       else this.loadError = (e as Error).message
     }
     this.changed()
+    return outside
   }
 
   open(path: string, line?: number) {
@@ -367,9 +372,9 @@ export class ProjectStore extends Observable {
   /** Only a document split with \include can be compiled one chapter at a time. */
   get hasChapters() { return includes(this.content(this.config.mainFile) ?? '').length > 1 }
 
-  private compileSoon() {
+  private compileSoon(delay = 150) {
     clearTimeout(this.compileTimer)
-    if (this.active && this.ready) this.compileTimer = setTimeout(() => void this.compile(), 150)
+    if (this.active && this.ready) this.compileTimer = setTimeout(() => void this.compile(), delay)
   }
 
   async compile() {
@@ -398,9 +403,20 @@ export class ProjectStore extends Observable {
   }
   async stop() { this.again = false; await this.api.stop('now').catch(report) }
 
-  async showInPdf() {
+  private viewTimer?: ReturnType<typeof setTimeout>
+  /** Keeps the server told what is selected, so that Claude Code can be asked about it. */
+  noteView(read: () => Pick<OpenView, 'path' | 'fromLine' | 'toLine' | 'text'> | null) {
+    clearTimeout(this.viewTimer)
+    this.viewTimer = setTimeout(() => {
+      const v = this.active ? read() : null
+      if (v) void this.api.view({ ...v, text: v.text.slice(0, 20_000), cut: v.text.length > 20_000, unsaved: this.isDirty(v.path) }).catch(() => {})
+    }, 250)
+  }
+
+  async showInPdf(line = this.cursor.line, quiet = false) {
     try {
-      const { box } = await this.api.toPdf(this.current, this.cursor.line)
+      const { box } = await this.api.toPdf(this.current, line)
+      if (!box && quiet) return
       if (!box) return notices.show('This line has no matching place in the PDF. Compile first, or try a line with text.')
       this.highlight = { box, n: ++this.count }
       this.changed()

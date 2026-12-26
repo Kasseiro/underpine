@@ -120,6 +120,13 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
     ]
   }
 
+  const noteView = () => store.noteView(() => {
+    const v = view.current
+    if (!v || !shown.current) return null
+    const { from, to } = v.state.selection.main
+    return { path: shown.current, fromLine: v.state.doc.lineAt(from).number, toLine: v.state.doc.lineAt(to).number, text: v.state.sliceDoc(from, to) }
+  })
+
   const newState = (doc: string) => EditorState.create({
     doc,
     extensions: [
@@ -145,6 +152,7 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
       theme,
       EditorView.updateListener.of(u => {
         if (u.docChanged && !u.transactions.some(t => t.annotation(fromStore))) store.edit(shown.current, u.state.doc.toString())
+        if (u.selectionSet || u.docChanged || (u.focusChanged && u.view.hasFocus)) noteView()
         if (u.selectionSet || u.docChanged) {
           const line = u.state.doc.lineAt(u.state.selection.main.head).number
           if (line !== store.cursor.line) { store.cursor.line = line; store.cursor.changed() }
@@ -180,6 +188,7 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
       if (kept) requestAnimationFrame(() => { v.scrollDOM.scrollTop = kept.scroll })
       store.cursor.line = v.state.doc.lineAt(v.state.selection.main.head).number
       store.cursor.changed()
+      noteView()
     }
     const doc = v.state.doc.toString()
     if (doc !== content) {

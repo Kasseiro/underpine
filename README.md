@@ -59,6 +59,22 @@ existing work, copy its folder there.
 - Light and dark themes, editor colours, fonts, Vim and Emacs keys, snippets
 - Your own document templates: put a folder in `~/.config/underpine/templates`
 
+## Working with Claude Code
+
+Underpine has a small [MCP](https://modelcontextprotocol.io) server, so
+[Claude Code](https://claude.com/claude-code) can work on your documents with your
+own Claude plan. Settings shows the command that connects it, which you run once in
+a terminal. Then keep Underpine open, start `claude` in a project's folder, and ask
+for things such as "shorten the paragraph I selected" or "fix the errors".
+
+Claude edits your files itself, and you see each change at once. Through Underpine
+it can see what you have selected, compile and read the errors, search and check
+your references, add one by DOI, arXiv ID or ISBN, and show you a place in the
+text and PDF.
+
+What Claude reads is sent to Anthropic. Underpine itself sends nothing, and
+nothing is shared unless you connect it.
+
 ## Speed
 
 - The PDF appears after the first pass, while later passes settle the references

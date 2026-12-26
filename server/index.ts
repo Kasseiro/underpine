@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { createApp } from './app.ts'
 import { folders } from './files.ts'
 import { newKey } from './key.ts'
+import { announce, withdraw } from './running.ts'
 
 const web = join(import.meta.dirname, '..', 'dist')
 const port = Number(process.env.UNDERPINE_PORT ?? 4747)
@@ -17,7 +18,8 @@ try {
   console.error('To use another port, set UNDERPINE_PORT.')
   process.exit(1)
 }
+await announce({ port, key, pid: process.pid })
 const shownPort = process.env.UNDERPINE_DEV ? 5173 : port
 console.log(`Underpine is running. Open it with this link:\n\n  http://localhost:${shownPort}/#key=${key}\n`)
 console.log(`Projects are in ${folders.projects}`)
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => void app.close().then(() => process.exit(0)))
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => void withdraw(key).then(() => app.close()).then(() => process.exit(0)))

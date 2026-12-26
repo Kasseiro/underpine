@@ -1,4 +1,4 @@
-import type { CompileResult, OpenedProject, PdfBox, ProjectConfig, ProjectInfo, Settings, Status } from '../shared/types.ts'
+import type { CompileResult, OpenedProject, OpenView, PdfBox, ProjectConfig, ProjectInfo, Settings, Status } from '../shared/types.ts'
 import { keyHeader } from './key.ts'
 
 export class ApiError extends Error {
@@ -81,6 +81,7 @@ export function projectApi(name: string) {
     trash: (path: string) => request('POST', `${at}/trash`, { path }),
     compile: (chapter: string | null) => request<CompileResult>('POST', `${at}/compile`, { chapter }),
     stop: (when: 'now' | 'after pass') => request('POST', `${at}/stop`, { when }),
+    view: (v: Omit<OpenView, 'project'>) => request('PUT', `${at}/view`, v),
     toPdf: (path: string, line: number) => request<{ box: PdfBox | null }>('GET', `${at}/to-pdf?path=${encodeURIComponent(path)}&line=${line}`),
     toSource: (page: number, x: number, y: number) => request<{ place: { path: string; line: number } | null }>('GET', `${at}/to-source?page=${page}&x=${x}&y=${y}`),
     pdfUrl: `${at}/pdf`,

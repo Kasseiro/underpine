@@ -66,6 +66,8 @@ export interface Status {
   sandbox: boolean
   projectsFolder: string
   templates: string[]
+  /** Run once in a terminal, this connects Claude Code to the app. */
+  claudeCommand: string
 }
 
 export interface PdfBox { page: number; x: number; y: number; width: number; height: number }
@@ -85,4 +87,19 @@ export interface OpenedProject {
   trusted: boolean
 }
 
+/** What the user is looking at, for a program that works with them, such as Claude Code. */
+export interface OpenView {
+  project: string
+  path: string
+  fromLine: number
+  toLine: number
+  /** The selected text, empty when nothing is selected. */
+  text: string
+  /** Set when the selection was too long to pass on whole. */
+  cut: boolean
+  unsaved: boolean
+}
+
 export type ProjectEvent = { type: 'changed' } | { type: 'pdf'; version: string }
+  /** Another program compiled or wants to show a place. */
+  | { type: 'compiled'; result: CompileResult } | { type: 'show'; path: string; line: number }

@@ -4,7 +4,7 @@ import Fastify from 'fastify'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join, relative } from 'node:path'
-import type { OpenedProject, ProjectConfig, ProjectEvent, Settings, Status } from '../shared/types.ts'
+import type { OpenedProject, OpenView, ProjectConfig, ProjectEvent, Settings, Status } from '../shared/types.ts'
 import { compile, findTools, pdfPath, pdfReady, pdfToSource, pdfVersion, sourceToPdf, stopAfterPass, stopAll, stopCompile } from './compile.ts'
 import * as files from './files.ts'
 import { HttpError } from './files.ts'
@@ -17,6 +17,9 @@ const string = { type: 'string' } as const
 const body = (properties: object, required = Object.keys(properties)) => ({ schema: { body: { type: 'object', properties, required } } })
 
 const query = (...names: string[]) => ({ schema: { querystring: { type: 'object', properties: Object.fromEntries(names.map(n => [n, string])), required: names } } })
+
+const quoted = (s: string) => (/^[\w./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`)
+const claudeCommand = `claude mcp add --scope user underpine -- ${quoted(process.execPath)} ${quoted(join(import.meta.dirname, 'mcp.ts'))}`
 
 type P = { Params: { name: string } }
 
@@ -49,7 +52,7 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_, data, done) => done(null, data))
 
   app.get('/api/status', async (): Promise<Status> => ({
-    tools: await findTools(), sandbox: await sandboxWorks(), projectsFolder: files.folders.projects, templates: await files.listTemplates(),
+    tools: await findTools(), sandbox: await sandboxWorks(), projectsFolder: files.folders.projects, templates: await files.listTemplates(), claudeCommand,
   }))
   app.get('/api/settings', files.readSettings)
   app.patch<{ Body: Partial<Settings> }>('/api/settings', { schema: { body: { type: 'object' } } }, r => files.changeSettings(r.body))
@@ -108,9 +111,11 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
       .type(types[full.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream').send(createReadStream(full))
   })
 
-  app.post<P & { Body: { chapter: string | null } }>('/api/projects/:name/compile', body({ chapter: { type: ['string', 'null'] } }), async r => {
+  app.post<P & { Body: { chapter: string | null; announce?: boolean } }>('/api/projects/:name/compile', body({ chapter: { type: ['string', 'null'] }, announce: { type: 'boolean' } }, ['chapter']), async r => {
     const at = await root(r)
-    return compile(at, await files.readConfig(at), { trusted: await files.isTrusted(at), chapter: r.body.chapter })
+    const result = await compile(at, await files.readConfig(at), { trusted: await files.isTrusted(at), chapter: r.body.chapter })
+    if (r.body.announce && result.status !== 'stopped') tell(at, { type: 'compiled', result })
+    return result
   })
   app.post<P & { Body: { when: string } }>('/api/projects/:name/stop', body({ when: { enum: ['now', 'after pass'] } }), async r => {
     const at = await root(r)
@@ -134,7 +139,32 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
     return { place: await pdfToSource(at, (await files.readConfig(at)).mainFile, Number(page) || 1, Number(x) || 0, Number(y) || 0) }
   })
 
+  let view: OpenView | null = null
+  app.get('/api/view', async () => ({ view }))
+  app.put<P & { Body: Omit<OpenView, 'project'> }>('/api/projects/:name/view', body({ path: string, fromLine: { type: 'integer' }, toLine: { type: 'integer' }, text: { type: 'string', maxLength: 50_000 }, cut: { type: 'boolean' }, unsaved: { type: 'boolean' } }), async r => {
+    const { path, fromLine, toLine, text, cut, unsaved } = r.body
+    await root(r)
+    view = { project: r.params.name, path, fromLine, toLine, text, cut, unsaved }
+    return {}
+  })
+  app.get<P>('/api/projects/:name/where', async r => {
+    const at = await root(r)
+    return { folder: at, pdf: pdfPath(at, (await files.readConfig(at)).mainFile || 'none') }
+  })
+  app.post<P & { Body: { path: string; line: number } }>('/api/projects/:name/show', body({ path: string, line: { type: 'integer', minimum: 1 } }), async r => {
+    const at = await root(r)
+    if (!(await stat(await files.inside(at, r.body.path)).catch(() => null))?.isFile()) throw new HttpError(404, `“${r.body.path}” does not exist.`)
+    return { shown: tell(at, { type: 'show', path: r.body.path, line: r.body.line }) }
+  })
+
   const streams = new Set<() => void>()
+  const pages = new Map<(event: ProjectEvent) => void, string>()
+  /** Sends an event to every page that has the project open, and says whether there was one. */
+  const tell = (at: string, event: ProjectEvent) => {
+    const open = [...pages].filter(([, root]) => root === at)
+    for (const [send] of open) send(event)
+    return open.length > 0
+  }
   app.get<P>('/api/projects/:name/events', async (r, reply) => {
     const at = await root(r)
     reply.hijack()
@@ -145,12 +175,21 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
     const send = (event: ProjectEvent) => reply.raw.write(`data: ${JSON.stringify(event)}\n\n`)
     const sendPdf = (version: string | null) => { if (version) send({ type: 'pdf', version }) }
     pdfReady.on(at, sendPdf)
+    pages.set(send, at)
     watcher.on('all', () => {
       clearTimeout(timer)
       timer = setTimeout(() => send({ type: 'changed' }), 150)
     })
     watcher.on('error', e => console.error('Watching for changes failed:', e))
-    const close = () => { clearTimeout(timer); pdfReady.off(at, sendPdf); streams.delete(close); void watcher.close(); reply.raw.end() }
+    const close = () => {
+      clearTimeout(timer)
+      pdfReady.off(at, sendPdf)
+      pages.delete(send)
+      if (view?.project === r.params.name && ![...pages.values()].includes(at)) view = null
+      streams.delete(close)
+      void watcher.close()
+      reply.raw.end()
+    }
     streams.add(close)
     r.raw.on('close', close)
   })

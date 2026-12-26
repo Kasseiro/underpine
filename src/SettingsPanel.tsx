@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Engine, Settings } from '../shared/types.ts'
+import { ClaudeCode } from './ClaudeCode.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Observable, settings, useStore, type ProjectStore } from './store.ts'
 
@@ -68,6 +69,7 @@ export function SettingsPanel({ store, onClose }: { store?: ProjectStore; onClos
           </form>
           {s.snippets.some(x => x.trigger === trigger) && <p role="alert" className="bad">There is already a snippet called {trigger}.</p>}
         </section>
+        <ClaudeCode />
       </div>
     </Dialog>
   )

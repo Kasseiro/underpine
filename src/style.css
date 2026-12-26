@@ -168,6 +168,8 @@ dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
 .notice span { flex: 1; }
 .notice.error { color: var(--negative); }
 
+.command { display: block; padding: 8px 10px; border-radius: 6px; background: var(--raised); font-family: var(--code-font); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+
 @media (max-width: 760px) {
   .home main { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .create { order: -1; }
