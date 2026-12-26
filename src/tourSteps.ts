@@ -1,5 +1,5 @@
 export type Place = 'home' | 'project'
-export interface Stage { panel?: 'files' | 'search' | 'references'; problems?: boolean }
+export interface Stage { panel?: 'files' | 'search' | 'references' | 'guide'; problems?: boolean }
 export interface Step {
   id: string
   /** The screen it belongs to; without one it fits on both. */
@@ -9,8 +9,6 @@ export interface Step {
   text: (canCompile: boolean) => string
   /** What to point at. When several elements match, the box covers them all. */
   target?: string
-  /** The step is left out when this is not on the screen. */
-  needs?: string
   stage?: Stage
   keys?: [string, string][]
 }
@@ -61,8 +59,8 @@ export const steps: Step[] = [
     text: () => 'Press Add and paste a DOI, arXiv ID or ISBN, and the details are filled in. Before you hand in, look at Missing, Unused and Duplicates. A red dot on the button means something needs attention.',
   },
   {
-    id: 'guide', place: 'project', title: 'When you forget a command', target: '[aria-label="LaTeX guide"]', needs: '[aria-label="LaTeX guide"]',
-    text: () => 'The LaTeX guide explains commands and packages, so you do not have to leave the app to look them up.',
+    id: 'guide', place: 'project', title: 'When you forget a command', target: '.body > nav, aside', stage: { panel: 'guide' },
+    text: () => 'Search the LaTeX guide for what you want, such as “bold” or “not equal”. It explains commands, symbols, packages and errors, and can insert an example at the cursor.',
   },
   {
     id: 'layout', place: 'project', title: 'Make room', target: '[aria-label="Source only"], [aria-label="Source and PDF"], [aria-label="PDF only"]',
@@ -81,9 +79,8 @@ export const steps: Step[] = [
 
 export interface Position { id: string; from: Place }
 
-/** The steps of a tour that began on `from`. What is missing can only be known on the step's own screen. */
-export const route = (from: Place, now: Place, present: (selector: string) => boolean) =>
-  steps.filter(s => (from === 'home' || s.place !== 'home') && !(s.needs && s.place === now && !present(s.needs)))
+/** The steps of a tour that began on `from`. */
+export const route = (from: Place) => steps.filter(s => from === 'home' || s.place !== 'home')
 
 /** Where the tour goes on when a screen appears, by its own doing or through the browser's Back button. */
 export function arriveAt(at: Position, screen: Place): Position {

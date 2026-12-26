@@ -30,7 +30,7 @@ function lineCounter(text: string) {
 }
 
 /** Reads one bracketed group at `i`, minding braces inside it. Returns its text and what follows. */
-function group(text: string, i: number, open: string, close: string): { text: string; end: number } | null {
+export function group(text: string, i: number, open: string, close: string): { text: string; end: number } | null {
   while (/\s/.test(text[i] ?? '')) i++
   if (text[i] !== open) return null
   let depth = 0

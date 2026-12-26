@@ -64,6 +64,13 @@ from the home page or from Settings.
 - Cite by typing an author, title or key
 - See which references are missing, unused or duplicated
 
+**LaTeX guide**
+- Commands, symbols, packages, `.bib` entries and common errors, explained and
+  searchable without the internet: “bold”, “not equal” and “undefined control
+  sequence” all find their page
+- Insert an example at the cursor, and add the package it needs in one click
+- Errors in the problems list link to the page that explains them
+
 **Customising**
 - Light and dark themes, editor colours, fonts, Vim and Emacs keys, snippets
 - Your own document templates, next to the built-in ones: put a folder in `~/.config/underpine/templates`
@@ -131,6 +138,9 @@ The built-in templates are in `templates/`, with their descriptions in
 `templates/descriptions.json`. After changing one, run
 `node scripts/previews.ts "Lab report"` to renew its picture. This needs
 `pdftoppm` from poppler-utils.
+
+The LaTeX guide is plain data in `shared/guide`. To add a page, add an object to one
+of its lists; the tests compile every example with only the packages it names.
 
 ## Licence
 

@@ -6,7 +6,6 @@ import { Observable, settings } from './store.ts'
 import { arrange, arriveAt, exampleProject, readPosition, route, steps, type Box, type Place, type Position, type Stage, type Step } from './tourSteps.ts'
 
 const place = 'underpine.tour'
-const present = (selector: string) => !!document.querySelector(selector)
 
 class TourStore extends Observable {
   /** Kept for this tab only, so that a reload carries on at the same step. */
@@ -41,7 +40,7 @@ class TourStore extends Observable {
   }
 
   get step(): Step | null { return (this.screen && steps.find(s => s.id === this.at?.id)) || null }
-  get route() { return route(this.at?.from ?? 'home', this.screen ?? 'home', present) }
+  get route() { return route(this.at?.from ?? 'home') }
   get number() { return this.route.findIndex(s => s.id === this.at?.id) + 1 }
   /** What the project screen shows for the tour. The user's own layout stays as it was underneath. */
   get stage(): Stage | null { return this.screen === 'project' && this.step ? this.step.stage ?? {} : null }

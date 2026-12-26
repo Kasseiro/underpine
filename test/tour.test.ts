@@ -5,12 +5,8 @@ const ids = (list: typeof steps) => list.map(s => s.id)
 
 describe('route', () => {
   it('leaves out the home page when started in a project', () => {
-    expect(ids(route('project', 'project', () => true)).slice(0, 2)).toEqual(['welcome', 'files'])
-    expect(route('home', 'home', () => true)).toHaveLength(steps.length)
-  })
-  it('leaves out what is not there, once that can be known', () => {
-    expect(ids(route('home', 'project', () => false))).not.toContain('guide')
-    expect(ids(route('home', 'home', () => false))).toContain('guide')
+    expect(ids(route('project')).slice(0, 2)).toEqual(['welcome', 'files'])
+    expect(route('home')).toHaveLength(steps.length)
   })
   it('stays short', () => {
     expect(steps.length).toBeLessThanOrEqual(14)
