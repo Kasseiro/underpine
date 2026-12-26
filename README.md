@@ -18,6 +18,11 @@ sudo apt install texlive-latex-extra texlive-science texlive-publishers \
   texlive-bibtex-extra texlive-xetex texlive-luatex latexmk biber bubblewrap
 ```
 
+On Windows, install [Node.js](https://nodejs.org), [Git](https://git-scm.com) and
+[TeX Live for Windows](https://tug.org/texlive/windows.html), and use the Command
+Prompt for the steps below. The full TeX Live takes a while to install and has
+everything the templates need.
+
 Then:
 
 ```sh
@@ -118,8 +123,8 @@ looking up a reference you ask for, at doi.org, arxiv.org or openlibrary.org.
 A document from someone else can contain code. On Linux with
 [bubblewrap](https://github.com/containers/bubblewrap), documents compile in a
 sandbox with no network, no view of your home folder, and no way to change your
-files. Without bubblewrap, a document can read any file you can, so only
-open projects from people you trust.
+files. Without bubblewrap, and always on Windows and macOS, a document can read
+any file you can, so only open projects from people you trust.
 
 Some packages, such as `minted`, need to run other programs. You can allow that
 for one project in Settings, which also turns the sandbox off for it. Only do so
