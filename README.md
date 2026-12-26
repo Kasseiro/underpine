@@ -48,6 +48,9 @@ from the home page or from Settings.
 - Changes save as you type. If another program edits the same file, you choose
   which version to keep
 
+- Import a Markdown paper with its `.bib` files and pictures as a new project. This
+  needs [pandoc](https://pandoc.org/installing.html) 3 or newer. What could not be
+  carried over is listed at the top of the result
 - Templates to start from: articles, IEEE papers, theses, reviews, proposals, lab
   reports, essays, problem sets, lecture notes, slides, posters, CVs and letters
 
@@ -140,7 +143,7 @@ Deleted files go to `.underpine/trash` inside the project.
 
 ```sh
 npm run dev        # http://127.0.0.1:5173, reloads as you edit
-npm test           # compile tests are skipped without TeX Live
+npm test           # tests that need TeX Live or pandoc are skipped without them
 npm run typecheck
 ```
 

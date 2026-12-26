@@ -36,7 +36,7 @@ async function writeAtomically(path: string, content: string | Buffer) {
   }
 }
 
-function checkName(name: string) {
+export function checkName(name: string) {
   if (!name || name !== name.trim() || name.startsWith('.') || /[/\\\0-\x1f]/.test(name) || name.length > 120) {
     throw new HttpError(400, 'Names cannot be empty, start with a dot, or contain slashes.')
   }
