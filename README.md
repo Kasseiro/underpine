@@ -39,6 +39,10 @@ from the home page or from Settings.
 **Writing**
 - Highlighting, folding, snippets, and completion for commands, labels, files
   and citations
+- Two views of the same file: Code shows the LaTeX, and Visual shows the text as
+  it reads, with headings, lists, maths, images, tables and citations drawn in
+  place. Put the cursor on something to edit its source. Switching never changes
+  the file
 - Projects with many files, an outline that follows `\input` and `\include`,
   and find and replace across the project
 - Changes save as you type. If another program edits the same file, you choose

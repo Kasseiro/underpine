@@ -38,7 +38,7 @@ export const steps: Step[] = [
   },
   {
     id: 'write', place: 'project', title: 'Let the editor do the typing', target: '.source',
-    text: () => 'Type `\\` for commands, `\\ref{` for your labels, and `\\cite{` to find a source by author or title. Type `fig` and press Tab for a whole figure, then Tab again to go from blank to blank.',
+    text: () => 'Type `\\` for commands, `\\ref{` for your labels, and `\\cite{` to find a source by author or title. Type `fig` and press Tab for a whole figure. Prefer to see less code? Switch to Visual above the text.',
   },
   {
     id: 'compile', place: 'project', title: 'Saved and compiled as you write', target: '.preview > .bar, .preview > .problems', stage: { problems: true },

@@ -1,10 +1,10 @@
 import { ArrowLeft, BookMarked, BookOpenText, Columns2, Files as FilesIcon, FileText, LocateFixed, PanelRight, Search as SearchIcon, Settings as Gear } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { countWords } from '../shared/latex.ts'
 import { isImageFile, type Status } from '../shared/types.ts'
 import { objectUrl } from './api.ts'
 import { ClaudeCode } from './ClaudeCode.tsx'
-import { Editor } from './Editor.tsx'
+import { Editor, isTeX } from './Editor.tsx'
 import { Files, Outline } from './Files.tsx'
 import { SetupNotice } from './Home.tsx'
 import { PdfView } from './PdfView.tsx'
@@ -50,6 +50,7 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
   const [showSettings, setShowSettings] = useState(false)
   const [side, setSide] = useState(() => remembered('underpine.side', 264))
   const [split, setSplit] = useState(() => remembered('underpine.split', 50))
+  const [visual, setVisual] = useState(() => localStorage.getItem('underpine.editor') === 'visual')
   const main = useRef<HTMLDivElement>(null)
 
   useEffect(() => { document.title = `${name} – Underpine`; store.canCompile = status.tools.latexmk; return store.start() }, [store])
@@ -62,6 +63,7 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
   }, [store.loaded, store.loadError])
   useEffect(() => { if (store.guidePage) setPanel('guide') }, [store.guidePage])
   useEffect(() => { localStorage.setItem('underpine.side', String(side)); localStorage.setItem('underpine.split', String(split)) }, [side, split])
+  useEffect(() => localStorage.setItem('underpine.editor', visual ? 'visual' : 'code'), [visual])
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || document.querySelector('dialog[open]')) return
@@ -74,13 +76,15 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
   }, [store])
 
   const text = store.content(store.current)
-  const words = useMemo(() => (text !== undefined && /\.(tex|ltx)$/i.test(store.current) ? countWords(text) : null), [text, store.current])
+  // Going through the whole text can wait until the typed letter is on screen.
+  const revision = useDeferredValue(store.snapshot())
+  const words = useMemo(() => { const text = store.content(store.current); return text !== undefined && isTeX(store.current) ? countWords(text) : null }, [revision, store.current])
+  const flaws = useMemo(() => store.library.missing.length + store.library.duplicates.length, [revision])
 
   if (store.loadError) return <div className="home"><main><section><h2>This project could not be opened</h2><p>{store.loadError}</p><a href="#/">Back to projects</a></section></main></div>
   if (!store.loaded) return null
 
-  const { missing, duplicates } = store.library
-  const tab = (id: Panel, title: string, Icon: typeof SearchIcon) => <button className="icon" aria-label={title} title={title} aria-pressed={panel === id} onClick={() => setPanel(panel === id ? null : id)}><Icon size={18} />{id === 'references' && missing.length + duplicates.length > 0 && <span className="dot" />}</button>
+  const tab = (id: Panel, title: string, Icon: typeof SearchIcon) => <button className="icon" aria-label={title} title={title} aria-pressed={panel === id} onClick={() => setPanel(panel === id ? null : id)}><Icon size={18} />{id === 'references' && flaws > 0 && <span className="dot" />}</button>
   const view = (id: Layout, title: string, Icon: typeof SearchIcon) => <button className="icon" aria-label={title} title={title} aria-pressed={layout === id} onClick={() => setLayout(id)}><Icon size={16} /></button>
   const [conflict] = store.conflicts
 
@@ -117,9 +121,13 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
               <span className="note" role="status">{store.isDirty(store.current) ? (store.conflicts.has(store.current) ? 'Not saved' : 'Saving…') : ''}</span>
               <span className="space" />
               {words !== null && <span className="note" title="An estimate for this file">{words.toLocaleString()} {words === 1 ? 'word' : 'words'}</span>}
+              {isTeX(store.current) && <div className="switch" role="group" aria-label="Editor view">
+                <button aria-pressed={!visual} title="Show the LaTeX source" onClick={() => setVisual(false)}>Code</button>
+                <button aria-pressed={visual} title="Show the text as it reads" onClick={() => setVisual(true)}>Visual</button>
+              </div>}
               <button className="icon" aria-label="Show this line in the PDF" title="Show this line in the PDF (Ctrl+Alt+J)" disabled={!store.pdfVersion || !status.tools.synctex} onClick={() => { if (layout === 'source') setLayout('both'); void store.showInPdf() }}><LocateFixed size={16} /></button>
             </div>
-            <Editor store={store} dark={dark} />
+            <Editor store={store} dark={dark} visual={visual} />
             {text === undefined && store.current && (isImageFile(store.current)
               ? <Picture key={store.current} url={store.api.rawUrl(store.current)} name={store.current} />
               : <p className="empty">This file cannot be edited here. It is not UTF-8 text, it is too large, or it is a link to somewhere outside the project.</p>)}

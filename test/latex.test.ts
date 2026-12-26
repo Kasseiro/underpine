@@ -14,6 +14,7 @@ it('builds one outline across files, even when they include each other', () => {
 })
 it('counts only words a reader sees', () => {
   expect(countWords('\\documentclass{article}\\begin{document}\\section{Two words} It\'s \\textbf{very} good \\cite{abc} % no\n\\end{document}')).toBe(5)
+  expect(countWords('One\\\\[4pt] two \\$5 three $x$ four \\[ y \\] five')).toBe(8)
 })
 it('reads errors, warnings and boxes from a log', () => {
   const log = `(./main.tex (/usr/share/x.sty) (./ch/one.tex

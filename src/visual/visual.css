@@ -1,0 +1,97 @@
+/* The page */
+.editor.visual .cm-scroller { font-family: "Geist Variable", system-ui, sans-serif; font-size: calc(var(--code-size) + 2px); line-height: 1.65; }
+.editor.visual .cm-content { flex: 1 1 0; width: 0; max-width: 44em; margin: 0 auto; padding: 28px 32px 40vh; }
+/* Containment lets a typed letter repaint its own line instead of the page. */
+.editor.visual .cm-line { padding: 0; contain: content; overflow-clip-margin: 10px; }
+.editor.visual .cm-activeLine { background: none; }
+.visual .vis-blank { line-height: .85; }
+.visual .cm-content ::selection { background: none; }
+
+/* Colours of the code view belong to source only. */
+.visual .cm-line [class^="ͼ"]:not(.vis-source *, .vis-comment *) { color: inherit; font-style: inherit; }
+
+/* Styled text */
+.visual .vis-bold { font-weight: 650; }
+.visual .vis-italic { font-style: italic; }
+.visual .vis-mono, .visual .vis-code { font-family: "Geist Mono Variable", monospace; font-size: .9em; }
+.visual .vis-caps { font-variant-caps: small-caps; letter-spacing: .02em; }
+.visual .vis-underline { text-decoration: underline; text-underline-offset: 3px; }
+.visual .vis-sup { vertical-align: super; font-size: .75em; line-height: 0; }
+.visual .vis-sub { vertical-align: sub; font-size: .75em; line-height: 0; }
+.visual .vis-footnote { font-size: .86em; color: var(--muted); }
+.visual .vis-dagger { color: var(--mark); font-size: .86em; margin: 0 1px 0 2px; }
+.visual .vis-link { color: var(--mark); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+
+/* Headings, title page and what surrounds a paragraph */
+.visual .vis-heading { font-weight: 650; line-height: 1.3; letter-spacing: -.011em; }
+.visual .vis-heading .vis-heading { letter-spacing: inherit; }
+.visual .cm-line.vis-h1 { font-size: 1.8em; }
+.visual .cm-line.vis-h2 { font-size: 1.6em; padding-bottom: 4px; }
+.visual .cm-line.vis-h3 { font-size: 1.3em; padding-top: 10px; }
+.visual .cm-line.vis-h4 { font-size: 1.12em; padding-top: 6px; }
+.visual .cm-line.vis-frame { font-size: 1.2em; padding-top: 10px; border-top: 1px solid var(--border); }
+.visual .cm-line.vis-front { text-align: center; }
+.visual .cm-line.vis-title { font-size: 1.9em; line-height: 1.25; font-weight: 650; letter-spacing: -.018em; padding-top: 20px; }
+.visual .cm-line.vis-subtitle { font-size: 1.2em; }
+.visual .cm-line.vis-author { padding-top: 8px; }
+.visual .cm-line.vis-date { color: var(--muted); padding-bottom: 20px; }
+.visual .cm-line.vis-abstract { padding: 0 2.2em; font-size: .94em; }
+.visual .cm-line.vis-quotation { padding-left: 2.2em; padding-right: 2.2em; }
+.visual .cm-line.vis-centre { text-align: center; }
+.visual .cm-line.vis-statement { font-style: italic; }
+.visual .vis-named { font-weight: 650; font-style: normal; }
+.visual .vis-caption { font-size: .9em; }
+.visual .vis-lead { font-size: .9em; font-weight: 600; }
+
+/* Lists: the bullet hangs in the margin of its level */
+.visual .vis-depth1 { padding-left: 1.7em !important; }
+.visual .vis-depth2 { padding-left: 3.4em !important; }
+.visual .vis-depth3 { padding-left: 5.1em !important; }
+.visual .vis-depth4 { padding-left: 6.8em !important; }
+.visual .vis-depth5 { padding-left: 8.5em !important; }
+.visual .vis-depth6 { padding-left: 10.2em !important; }
+.visual .vis-bullet { display: inline-block; min-width: 1.7em; margin-left: -1.7em; padding-right: .55em; text-align: right; color: var(--muted); white-space: pre; }
+.visual .vis-term { font-weight: 650; }
+
+/* Source that is on show */
+.visual .vis-syntax { font: 400 .74rem/1 "Geist Mono Variable", monospace; letter-spacing: 0; color: var(--muted); }
+.visual .vis-syntax * { color: inherit; }
+.visual .vis-source { font-family: "Geist Mono Variable", monospace; font-size: .82rem; font-weight: 400; font-style: normal; letter-spacing: 0; }
+.visual .cm-line.vis-code { font-size: .82rem; line-height: 1.6; text-align: left; font-style: normal; }
+.visual .cm-line.vis-code .vis-source { font-size: inherit; }
+.visual .cm-line.vis-verbatim { background: var(--ground); padding: 0 14px; font-family: "Geist Mono Variable", monospace; }
+.visual .vis-comment, .visual .vis-comment * { color: var(--code-comment); font-style: normal; font-size: .86rem; }
+
+/* Things that stand for their source */
+.visual .vis-token { color: var(--mark); cursor: text; }
+.visual .vis-missing { color: var(--negative); }
+.visual .vis-label { color: var(--muted); font: 400 .74rem/1 "Geist Mono Variable", monospace; letter-spacing: 0; margin-left: .7em; opacity: .85; }
+.visual .vis-note { color: var(--muted); font-size: .86rem; font-weight: 400; font-style: normal; }
+.visual .vis-faint { color: var(--control); }
+.visual .vis-placeholder { color: var(--muted); font-weight: 400; cursor: text; }
+.visual .vis-file { color: var(--mark); text-align: left; text-decoration: underline; text-decoration-color: var(--control); text-underline-offset: 3px; }
+.visual .vis-file:hover { text-decoration-color: currentColor; }
+.visual .vis-setup { display: block; padding: 2px 0; color: var(--muted); font-size: 12px; }
+.visual .vis-setup:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.visual .vis-display { position: relative; padding: 6px 0; text-align: center; overflow-x: auto; overflow-y: hidden; cursor: text; }
+.visual .vis-display .katex-display { margin: 0; }
+.visual .vis-display > .vis-label { position: absolute; right: 0; top: 50%; translate: 0 -50%; background: var(--code-bg); padding-left: 6px; }
+.visual .vis-preview { border-bottom: 1px solid var(--border); margin-bottom: 8px; color: var(--muted); }
+.visual .vis-preview .katex { color: var(--code-text); }
+.visual .vis-inline { white-space: nowrap; }
+.visual .katex { font-size: 1.1em; }
+.visual .vis-picture { display: inline-block; max-width: 100%; vertical-align: bottom; }
+.visual .vis-picture :is(img, canvas) { display: block; width: 100%; max-height: 60vh; object-fit: contain; background: #fff; }
+.visual .vis-picture > .vis-placeholder { display: block; min-width: 14em; padding: 28px 16px; border: 1px dashed var(--control); border-radius: 6px; font-size: .86rem; overflow-wrap: anywhere; }
+.visual .vis-table { padding: 6px 0; overflow-x: auto; cursor: text; font-size: .94em; line-height: 1.45; }
+.visual .vis-table table { margin: 0 auto; border-collapse: collapse; border-bottom: 1px solid var(--control); }
+.visual .vis-table :is(td, th) { padding: 5px 12px; min-width: 2.5em; height: 1.9em; font-weight: 400; }
+.visual .vis-table th { font-weight: 600; }
+.visual .vis-table .ruled { border-top: 1px solid var(--control); }
+.visual .vis-table tr:not(.ruled):hover, .visual .vis-table tr:hover { background: var(--code-line); }
+
+/* The formatting bar */
+.vis-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; flex: none; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.vis-tools select { width: auto; min-height: 30px; padding: 2px 6px; border-color: transparent; background: none; margin-right: 4px; font-size: 13px; }
+.vis-tools select:hover { background: var(--raised); }
+.vis-tools i { width: 1px; height: 18px; margin: 0 5px; background: var(--border); }

@@ -138,6 +138,8 @@ export function countWords(raw: string): number {
   const begin = text.indexOf('\\begin{document}')
   if (begin >= 0) text = text.slice(begin + 16)
   text = text
+    // Line breaks such as \\[4pt], and \$, would otherwise look like the start of maths.
+    .replace(/\\\\\*?(\[[^\]]*\])?|\\\$/g, ' ')
     .replace(/\\begin\{(equation|align|gather|multline|verbatim|lstlisting|tikzpicture|tabular)(\*?)\}[\s\S]*?\\end\{\1\2\}/g, ' ')
     .replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\$(?:\\.|[^$\\])*\$/g, ' x ')
     .replace(/\\(begin|end|label|ref|eqref|autoref|cref|Cref|[a-zA-Z]*cite[a-zA-Z]*|input|include|includegraphics|bibliography|bibliographystyle|addbibresource|usepackage|documentclass|vspace|hspace)\*?\s*(\[[^\]]*\]\s*)*\{[^}]*\}/g, ' ')

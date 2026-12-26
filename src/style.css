@@ -232,6 +232,10 @@ dialog.tour { position: fixed; inset: 0; width: auto; height: auto; max-width: n
 .needs pre { width: 100%; }
 .see { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--border); }
 .see .link { text-align: left; padding: 2px 0; }
+.switch { display: flex; flex: none; padding: 2px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+.switch button { padding: 2px 9px; border-radius: 4px; color: var(--muted); }
+.switch button:hover { color: var(--text); }
+.switch button[aria-pressed=true] { background: var(--raised); color: var(--text); }
 
 @media (max-width: 760px) {
   .home main { grid-template-columns: minmax(0, 1fr); gap: 32px; }
