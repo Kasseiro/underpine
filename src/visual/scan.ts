@@ -64,6 +64,10 @@ const spans: Record<string, string> = {
 }
 export const headings = ['part', 'chapter', 'section', 'subsection', 'subsubsection', 'paragraph', 'subparagraph']
 const otherHeadings: Record<string, number> = { frametitle: 3, framesubtitle: 4 }
+/** Whether what stands in the braces of a command is running text, as far as this reader knows. */
+export const takesText = (name: string) => Object.hasOwn(spans, name) || headings.includes(name) || Object.hasOwn(otherHeadings, name)
+/** Whether characters such as & and _ have a meaning of their own in an environment. */
+export const isCode = (name: string) => isMath(name) || tables.has(name) || raw.has(name) || drawings.has(name)
 const notes = set('maketitle titlepage tableofcontents listoffigures listoftables printbibliography bibliography newpage clearpage cleardoublepage pagebreak appendix centering')
 const references = set('ref eqref autoref cref Cref pageref nameref vref Vref autopageref')
 const notCitations = /^(nocite|citestyle|setcitestyle|citecolor|DeclareCite.*|citereset|defcitealias|AtEveryCite.*|AtNextCite.*|renewcite.*|newcite.*)$/

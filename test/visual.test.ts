@@ -423,7 +423,7 @@ it('keeps markup whole when a selection is deleted or typed over', () => {
   expect(edited('a |\\begin{itemize}|\n\\item b')).toBe('a |\n\\item b')
   expect(edited('|\\documentclass{a}\n\\begin{document}\nAll\n\\end{document}|', 'New', 'input.paste')).toBe('\\documentclass{a}\n\\begin{document}\n\nNew|\n\\end{document}')
   expect(edited('|\\documentclass{a}\n\\begin{document}\nAll|', '\\documentclass{b}', 'input.paste')).toBe('\\documentclass{b}|')
-  expect(edited('a % note|\n|b')).toBe('a % note|\nb')
+  expect(edited('a % note|\n|b')).toBe('a % note|\n|b')
 })
 it('steps over the markup of a command instead of cutting into it', () => {
   const press = (marked: string, by: 1 | -1, userEvent = by < 0 ? 'delete.backward' : 'delete.forward') => {
@@ -442,4 +442,46 @@ it('steps over the markup of a command instead of cutting into it', () => {
   expect(press('a \\(|\\)', -1)).toBe('a |')
   expect(edited('\\begin{itemize}|\n\\item a\n\\end{itemize}\n|b')).toBe('\\begin{itemize}|\\item \n\\end{itemize}\nb')
   expect(after('\\begin{itemize}\n\\item |a\n\\end{itemize}', lineBreak)).toBe(null)
+})
+
+it('keeps the lines around the text of a document apart', () => {
+  const doc = (body: string) => `\\documentclass{a}\n\\begin{document}\n${body}\n\\end{document}\n`
+  for (const [text, by, inserted, event] of [[doc('Last|'), 1, '', 'delete.forward'], [doc('Last|'), 1, ' ', 'input.type.compose'], [doc('|First'), -1, '', 'delete.backward'], [doc('Last').replace('\\end', '|\\end'), 1, '', 'delete.forward'], [doc('Last|'), 5, '', undefined]] as const) {
+    const state = stateOf(text)
+    const { head } = state.selection.main
+    expect(markedText(state.update({ changes: { from: Math.min(head, head + by), to: Math.max(head, head + by), insert: inserted }, userEvent: event }).state)).toBe(text)
+  }
+  // An empty line may go.
+  expect(edited(doc('Last|\n|'))).toBe(doc('Last|'))
+})
+it('puts the cursor back in the text after the keys of Vim', () => {
+  // Vim deletes and then puts the cursor where the deletion began.
+  const vim = (text: string, from: number, to: number) => {
+    const next = stateOf(text).update({ changes: { from, to }, userEvent: 'input.type.compose' }).state
+    return markedText(next.update({ selection: { anchor: from } }).state)
+  }
+  const text = '\\documentclass{a}\n\\title{T}\n\\begin{document}\n\nHello\n\\end{document}\n'
+  expect(vim(text.replace('\\title', '|\\title'), 18, text.length)).toMatch(/\\begin\{document\}\n\n\|\n\\end\{document\}\n?$/)
+  expect(vim('a |\\textbf{b} c', 2, 3)).toBe('a \\textbf{|b} c')
+  expect(vim('a \\textbf{|} c', 10, 12)).not.toContain('{c')
+})
+it('types %, &, # and _ as characters in running text', () => {
+  const type = (marked: string, character = '%', userEvent = 'input.type') => {
+    const state = stateOf(marked)
+    return markedText(state.update({ ...state.replaceSelection(character), userEvent }).state)
+  }
+  for (const c of '%&#_') {
+    for (const text of ['Costs 5| more', '|', '\\textbf{a|}', '\\section{A | b}', '\\begin{itemize}\n\\item a|\n\\end{itemize}', 'a \\\\|', '$x$ a|', '\\href{http://a}{b|}', '\\footnote{a|', '\\documentclass{a}\n\\title{A|}\n\\begin{document}\n', '\\begin{equation}\nx\n\\end{equation}\na|', '\\begin{frame}{A|}\n\\end{frame}', '\\item[a|']) expect(type(text, c), text).toBe(text.replace('|', `\\${c}|`))
+    for (const text of ['$x|$', '$x|', '\\(x|', '\\[x|\\]', '\\begin{align}\n a|\n\\end{align}', '\\begin{align}\n a|', '\\verb+a|+', '\\begin{verbatim}\na|\n\\end{verbatim}', '\\label{a|}', '\\label{a|', '\\ref{a|}', '\\cite[p.|]{a}', '\\cite{a|}', '\\url{a|}', '\\href{a|}{b}', '\\includegraphics{a|}', '\\input{a|}', '% a|', '\\|', '\\documentclass{a}\n\\newcommand{\\b}[1]{|}\n\\begin{document}\n', '\\begin{tabular}{l|l}\na\n\\end{tabular}', '\\newcommand{\\x}[1]{\\textbf{|'])
+      if (text.split('|').length === 2) expect(type(text, c), text).toBe(text.replace('|', `${c}|`))
+    expect(type('a|', c, 'input.paste')).toBe(`a${c}|`)
+  }
+  const cell = '\\begin{tabular}{l}\n  a & b| \\\\\n\\end{tabular}'
+  expect(type(cell, '&')).toBe(cell.replace('|', '&|'))
+  expect(type(cell, '%')).toBe(cell.replace('|', '\\%|'))
+  expect(type('\\begin{tikzcd}\n a|\n\\end{tikzcd}', '&')).toContain('a&|')
+  const before = stateOf('Costs 5| more')
+  const after5 = before.update({ ...before.replaceSelection('%'), userEvent: 'input.type' }).state
+  expect(isOneStep(before, after5)).toBe(true)
+  expect(markedText(after5.update({ changes: { from: 8, to: 9 }, userEvent: 'delete.backward' }).state)).toBe('Costs 5| more')
 })
