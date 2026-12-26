@@ -1,0 +1,38 @@
+\documentclass[12pt,a4paper,oneside]{report}
+
+\usepackage[T1]{fontenc}
+\usepackage[margin=3cm]{geometry}
+\usepackage{setspace}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{csquotes}
+\usepackage[backend=biber,style=authoryear]{biblatex}
+\usepackage{hyperref}
+
+\addbibresource{references.bib}
+\onehalfspacing
+
+\title{Thesis title}
+\author{Your name}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  Summarise the thesis.
+\end{abstract}
+
+\tableofcontents
+
+\include{chapters/introduction}
+\include{chapters/background}
+\include{chapters/method}
+\include{chapters/results}
+\include{chapters/conclusion}
+
+\printbibliography[heading=bibintoc]
+
+\end{document}

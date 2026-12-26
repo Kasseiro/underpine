@@ -1,0 +1,216 @@
+import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete'
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { bracketMatching, foldGutter, foldKeymap, foldService, HighlightStyle, indentOnInput, indentUnit, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
+import { stex } from '@codemirror/legacy-modes/mode/stex'
+import { setDiagnostics } from '@codemirror/lint'
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
+import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state'
+import { drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from '@codemirror/view'
+import { tags as t } from '@lezer/highlight'
+import { useEffect, useRef } from 'react'
+import type { Settings } from '../shared/types.ts'
+import { latexCompletions } from './latexCompletion.ts'
+import { settings, useStore, type ProjectStore } from './store.ts'
+
+const colours = HighlightStyle.define([
+  { tag: [t.tagName, t.keyword, t.standard(t.name)], color: 'var(--code-command)' },
+  { tag: [t.atom, t.string, t.special(t.string)], color: 'var(--code-name)' },
+  { tag: [t.special(t.variableName), t.number], color: 'var(--code-math)' },
+  { tag: t.comment, color: 'var(--code-comment)', fontStyle: 'italic' },
+  { tag: [t.bracket, t.brace], color: 'var(--code-bracket)' },
+  { tag: t.invalid, color: 'var(--negative)' },
+])
+
+const levels = ['part', 'chapter', 'section', 'subsection', 'subsubsection']
+const headingLevel = (text: string) => levels.indexOf(/^\s*\\(part|chapter|section|subsection|subsubsection)\b/.exec(text)?.[1] ?? '')
+
+/** Folds sections and environments. */
+const folding = foldService.of((state, from) => {
+  const first = state.doc.lineAt(from)
+  const level = headingLevel(first.text)
+  const environment = /^\s*\\begin\{([^}]+)\}/.exec(first.text)?.[1]
+  if (level < 0 && (!environment || environment === 'document')) return null
+  let depth = 0
+  for (let n = first.number; n <= state.doc.lines; n++) {
+    const { text, from: start } = state.doc.line(n)
+    if (environment) {
+      depth += text.split(`\\begin{${environment}}`).length - text.split(`\\end{${environment}}`).length
+      if (depth === 0) return n > first.number + 1 ? { from: first.to, to: start - 1 } : null
+    } else if (n > first.number) {
+      const next = headingLevel(text)
+      if ((next >= 0 && next <= level) || /\\end\{document\}/.test(text)) return n > first.number + 1 ? { from: first.to, to: start - 1 } : null
+    }
+  }
+  return level >= 0 && state.doc.lines > first.number ? { from: first.to, to: state.doc.length } : null
+})
+
+const wrapIn = (command: string) => (view: EditorView) => {
+  view.dispatch(view.state.changeByRange(r => ({
+    changes: [{ from: r.from, insert: `\\${command}{` }, { from: r.to, insert: '}' }],
+    range: EditorSelection.range(r.from + command.length + 2, r.to + command.length + 2),
+  })), { userEvent: 'input' })
+  return true
+}
+
+const theme = EditorView.theme({
+  '&': { height: '100%', backgroundColor: 'var(--code-bg)', color: 'var(--code-text)' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-scroller': { fontFamily: 'var(--code-font)', fontSize: 'var(--code-size)', lineHeight: 'var(--code-leading)' },
+  '.cm-content': { padding: '12px 0 40vh', caretColor: 'var(--code-text)' },
+  '.cm-line': { padding: '0 16px 0 8px' },
+  '.cm-cursor': { borderLeftColor: 'var(--code-text)', borderLeftWidth: '2px' },
+  '.cm-gutters': { backgroundColor: 'var(--code-bg)', color: 'var(--code-gutter)', border: 'none', paddingLeft: '8px' },
+  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--code-line)' },
+  '.cm-activeLineGutter': { color: 'var(--code-text)' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: 'var(--code-selection)' },
+  '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': { backgroundColor: 'var(--code-selection)', outline: 'none' },
+  '.cm-selectionMatch': { backgroundColor: 'var(--code-match)' },
+  '.cm-searchMatch': { backgroundColor: 'var(--code-match)', outline: '1px solid var(--control)' },
+  '.cm-foldPlaceholder': { backgroundColor: 'var(--raised)', border: 'none', color: 'var(--muted)', padding: '0 6px' },
+  '.cm-tooltip, .cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', fontFamily: 'var(--ui-font)' },
+  '.cm-tooltip': { borderRadius: '6px', boxShadow: 'var(--float)' },
+  '.cm-panels': { border: 'none', borderBottom: '1px solid var(--border)' },
+  '.cm-panel.cm-search': { padding: '8px 12px', fontSize: '13px' },
+  '.cm-panel.cm-search [name=close]': { color: 'var(--text)', fontSize: '18px', right: '8px', top: '4px' },
+  '.cm-textfield': { backgroundColor: 'var(--surface)', border: '1px solid var(--control)', borderRadius: '6px', color: 'var(--text)', padding: '4px 8px' },
+  '.cm-button': { backgroundImage: 'none', backgroundColor: 'var(--raised)', border: 'none', borderRadius: '6px', color: 'var(--text)', padding: '5px 10px' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--ui-font)', fontSize: '13px', maxHeight: '18em', maxWidth: 'min(520px, 90vw)' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '4px 10px' },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--raised)', color: 'var(--text)' },
+  '.cm-completionDetail': { color: 'var(--muted)', fontStyle: 'normal', marginLeft: '12px' },
+  '.cm-completionInfo': { padding: '8px 10px', maxWidth: '280px', fontSize: '13px', lineHeight: '1.4' },
+  '.cm-diagnostic': { fontSize: '13px', padding: '6px 10px' },
+})
+
+async function keymapFor(mode: Settings['keymap'], actions: { save: () => void }): Promise<Extension> {
+  if (mode === 'vim') {
+    const { vim, Vim } = await import('@replit/codemirror-vim')
+    Vim.defineEx('write', 'w', actions.save)
+    return vim({ status: true })
+  }
+  if (mode === 'emacs') return (await import('@replit/codemirror-emacs')).emacs()
+  return []
+}
+
+export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) {
+  useStore(store)
+  const { value: prefs } = useStore(settings)
+  const host = useRef<HTMLDivElement>(null)
+  const view = useRef<EditorView>(null)
+  const states = useRef(new Map<string, { state: EditorState; scroll: number }>())
+  const shown = useRef('')
+  const jumped = useRef(0)
+  const { keys, look } = useRef({ keys: new Compartment(), look: new Compartment() }).current
+  const loadedKeys = useRef<Extension>([])
+  const path = store.current
+  const content = store.content(path)
+
+  const appearance = () => {
+    const p = settings.value
+    return [
+      p.lineNumbers ? [lineNumbers(), foldGutter(), highlightActiveLineGutter()] : [],
+      p.wrap ? EditorView.lineWrapping : [],
+      p.closeBrackets ? closeBrackets() : [],
+      EditorView.contentAttributes.of({ spellcheck: String(p.spellcheck), 'aria-label': 'Source editor' }),
+      EditorView.darkTheme.of(dark),
+    ]
+  }
+
+  const newState = (file: string, doc: string) => EditorState.create({
+    doc,
+    extensions: [
+      keys.of(loadedKeys.current),
+      keymap.of([
+        { key: 'Mod-Enter', run: () => { void store.compile(); return true } },
+        { key: 'Mod-s', run: () => { void store.compile(); return true } },
+        { key: 'Mod-Alt-j', run: v => { void store.showInPdf(file, v.state.doc.lineAt(v.state.selection.main.head).number); return true } },
+        { key: 'Mod-b', run: wrapIn('textbf') },
+        { key: 'Mod-i', run: wrapIn('textit') },
+      ]),
+      look.of(appearance()),
+      highlightSpecialChars(), history(), drawSelection(), dropCursor(), rectangularSelection(),
+      EditorState.allowMultipleSelections.of(true),
+      indentOnInput(), indentUnit.of('  '), bracketMatching(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), folding,
+      // The mode is meant for TeX; in .bib files it still colours braces and commands sensibly.
+      StreamLanguage.define({ ...stex, languageData: { ...stex.languageData, commentTokens: { line: '%' } } }),
+      syntaxHighlighting(colours),
+      autocompletion({ override: [latexCompletions(() => store)], icons: false }),
+      keymap.of([{ key: 'Tab', run: acceptCompletion }, ...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, ...defaultKeymap, indentWithTab]),
+      theme,
+      EditorView.updateListener.of(u => {
+        if (u.docChanged) store.edit(file, u.state.doc.toString())
+        if (u.selectionSet || u.docChanged) {
+          const line = u.state.doc.lineAt(u.state.selection.main.head).number
+          if (line !== store.cursorLine) { store.cursorLine = line; store.changed() }
+        }
+      }),
+    ],
+  })
+
+  useEffect(() => {
+    const v = new EditorView({ parent: host.current! })
+    view.current = v
+    return () => { v.destroy(); view.current = null; shown.current = ''; states.current.clear() }
+  }, [])
+
+  // Shows the current file, keeping cursor, scroll and undo history per file.
+  useEffect(() => {
+    const v = view.current
+    if (!v || content === undefined) return
+    if (shown.current !== path) {
+      if (shown.current) states.current.set(shown.current, { state: v.state, scroll: v.scrollDOM.scrollTop })
+      const kept = states.current.get(path)
+      shown.current = path
+      v.setState(kept?.state ?? newState(path, content))
+      v.dispatch({ effects: [look.reconfigure(appearance()), keys.reconfigure(loadedKeys.current)] })
+      if (kept) requestAnimationFrame(() => { v.scrollDOM.scrollTop = kept.scroll })
+      store.cursorLine = v.state.doc.lineAt(v.state.selection.main.head).number
+    }
+    const doc = v.state.doc.toString()
+    if (doc !== content) {
+      // Replace only the part that differs so the cursor stays put.
+      let start = 0
+      while (start < doc.length && start < content.length && doc[start] === content[start]) start++
+      let end = 0
+      while (end < doc.length - start && end < content.length - start && doc[doc.length - 1 - end] === content[content.length - 1 - end]) end++
+      v.dispatch({ changes: { from: start, to: doc.length - end, insert: content.slice(start, content.length - end) } })
+    }
+  }, [path, content])
+
+  useEffect(() => {
+    const v = view.current
+    const jump = store.jump
+    if (!v || !jump || jump.path !== path || shown.current !== path || jumped.current === jump.n) return
+    jumped.current = jump.n
+    const line = v.state.doc.line(Math.min(Math.max(1, jump.line), v.state.doc.lines))
+    requestAnimationFrame(() => {
+      v.dispatch({ selection: { anchor: line.from + /^\s*/.exec(line.text)![0].length }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) })
+      v.focus()
+    })
+  }, [store.jump, path, content])
+
+  useEffect(() => { view.current?.dispatch({ effects: look.reconfigure(appearance()) }) },
+    [prefs.lineNumbers, prefs.wrap, prefs.closeBrackets, prefs.spellcheck, dark])
+
+  useEffect(() => {
+    let live = true
+    void keymapFor(prefs.keymap, { save: () => void store.compile() }).then(extension => {
+      if (!live) return
+      loadedKeys.current = extension
+      if (shown.current) view.current?.dispatch({ effects: keys.reconfigure(extension) })
+    })
+    return () => { live = false }
+  }, [prefs.keymap])
+
+  useEffect(() => {
+    const v = view.current
+    if (!v || shown.current !== path) return
+    const found = (store.result?.issues ?? []).filter(i => i.file === path && i.line && i.line <= v.state.doc.lines && i.level !== 'layout')
+    v.dispatch(setDiagnostics(v.state, found.map(i => {
+      const line = v.state.doc.line(i.line!)
+      return { from: line.from + /^\s*/.exec(line.text)![0].length, to: line.to, severity: i.level === 'error' ? 'error' : 'warning', message: i.message }
+    })))
+  }, [store.result, path])
+
+  return <div className="editor" ref={host} hidden={content === undefined} />
+}

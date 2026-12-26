@@ -1,0 +1,53 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{csquotes}
+\usepackage[backend=biber,style=authoryear]{biblatex}
+\usepackage{hyperref}
+
+\addbibresource{references.bib}
+
+\title{Article title}
+\author{Your name}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  Summarise the question, the method and the main result.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:introduction}
+
+State the problem and why it matters. \textcite{knuth1984literate} argues that
+programs should be written for people to read.
+
+\section{Method}
+\label{sec:method}
+
+Describe what you did. Equation~\eqref{eq:mean} gives the sample mean.
+\begin{equation}
+  \label{eq:mean}
+  \bar{x} = \frac{1}{n} \sum_{i=1}^{n} x_i
+\end{equation}
+
+\section{Results}
+\label{sec:results}
+
+Report what you found.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Return to the question from Section~\ref{sec:introduction}.
+
+\printbibliography
+
+\end{document}

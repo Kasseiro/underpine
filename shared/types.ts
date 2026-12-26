@@ -1,0 +1,76 @@
+export type Engine = 'pdflatex' | 'xelatex' | 'lualatex'
+
+export interface FileEntry { path: string; kind: 'file' | 'folder' }
+export interface Source { content: string; version: string }
+
+export interface ProjectConfig { mainFile: string; engine: Engine }
+
+export interface ProjectInfo { name: string; modified: number }
+
+export interface Issue {
+  level: 'error' | 'warning' | 'layout'
+  message: string
+  file?: string
+  line?: number
+  detail?: string
+}
+
+export interface CompileResult {
+  status: 'ok' | 'errors' | 'failed' | 'stopped'
+  issues: Issue[]
+  log: string
+  seconds: number
+  /** Changes whenever there is a new PDF to show; null when there is none. */
+  pdfVersion: string | null
+}
+
+export interface Snippet { trigger: string; body: string }
+
+export interface Settings {
+  appearance: 'system' | 'light' | 'dark'
+  scheme: 'pine' | 'ink' | 'solarized'
+  fontFamily: string
+  fontSize: number
+  lineHeight: number
+  keymap: 'default' | 'vim' | 'emacs'
+  lineNumbers: boolean
+  wrap: boolean
+  spellcheck: boolean
+  closeBrackets: boolean
+  autoCompile: boolean
+  snippets: Snippet[]
+  /** Projects allowed to run their own programs while compiling. */
+  trusted: string[]
+}
+
+export const defaultSettings: Settings = {
+  appearance: 'system',
+  scheme: 'pine',
+  fontFamily: 'JetBrains Mono Variable',
+  fontSize: 14,
+  lineHeight: 1.6,
+  keymap: 'default',
+  lineNumbers: true,
+  wrap: true,
+  spellcheck: true,
+  closeBrackets: true,
+  autoCompile: true,
+  snippets: [
+    { trigger: 'fig', body: '\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{${file}}\n  \\caption{${caption}}\n  \\label{fig:${label}}\n\\end{figure}' },
+    { trigger: 'tab', body: '\\begin{table}[htbp]\n  \\centering\n  \\caption{${caption}}\n  \\label{tab:${label}}\n  \\begin{tabular}{ll}\n    ${cells}\n  \\end{tabular}\n\\end{table}' },
+    { trigger: 'eq', body: '\\begin{equation}\n  \\label{eq:${label}}\n  ${formula}\n\\end{equation}' },
+  ],
+  trusted: [],
+}
+
+export interface Status {
+  tools: Record<'latexmk' | Engine | 'biber' | 'synctex', boolean>
+  projectsFolder: string
+  templates: string[]
+}
+
+export interface PdfBox { page: number; x: number; y: number; width: number; height: number }
+
+const textExtensions = /\.(tex|ltx|bib|sty|cls|bst|bbx|cbx|def|cfg|tikz|pgf|txt|md|csv|tsv|dat|json|ya?ml|r|py|m|jl)$/i
+export const isTextFile = (path: string) => textExtensions.test(path) || /(^|\/)(latexmkrc|Makefile|LICENSE|README)$/.test(path)
+export const isImageFile = (path: string) => /\.(png|jpe?g|gif|svg|webp)$/i.test(path)

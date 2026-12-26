@@ -1,0 +1,107 @@
+import { ArrowLeft, BookMarked, Columns2, Files as FilesIcon, FileText, LocateFixed, PanelRight, Search as SearchIcon, Settings as Gear } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { countWords } from '../shared/latex.ts'
+import { isImageFile, type Status } from '../shared/types.ts'
+import { Editor } from './Editor.tsx'
+import { Files, Outline } from './Files.tsx'
+import { MissingTex } from './Home.tsx'
+import { PdfView } from './PdfView.tsx'
+import { References } from './References.tsx'
+import { Search } from './Search.tsx'
+import { SettingsPanel } from './SettingsPanel.tsx'
+import { ProjectStore, useStore } from './store.ts'
+
+type Panel = 'files' | 'search' | 'references'
+type Layout = 'both' | 'source' | 'pdf'
+const remembered = (key: string, fallback: number) => Number(localStorage.getItem(key)) || fallback
+
+function Divider({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (clientX: number | null, step: number) => void }) {
+  return <div className="divider" role="separator" aria-orientation="vertical" aria-label={label} aria-valuenow={Math.round(value)} aria-valuemin={min} aria-valuemax={max} tabIndex={0}
+    onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId) }}
+    onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onChange(e.clientX, 0) }}
+    onKeyDown={e => { if (e.key === 'ArrowLeft') onChange(null, -1); if (e.key === 'ArrowRight') onChange(null, 1) }} />
+}
+
+export function Workspace({ name, status, dark }: { name: string; status: Status; dark: boolean }) {
+  const store = useStore(useMemo(() => new ProjectStore(name), [name]))
+  const [panel, setPanel] = useState<Panel | null>('files')
+  const [layout, setLayout] = useState<Layout>('both')
+  const [showSettings, setShowSettings] = useState(false)
+  const [side, setSide] = useState(() => remembered('underpine.side', 264))
+  const [split, setSplit] = useState(() => remembered('underpine.split', 50))
+  const main = useRef<HTMLDivElement>(null)
+
+  useEffect(() => { document.title = `${name} – Underpine`; return store.start() }, [store])
+  useEffect(() => { localStorage.setItem('underpine.side', String(side)); localStorage.setItem('underpine.split', String(split)) }, [side, split])
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || document.querySelector('dialog[open]')) return
+      const key = e.key.toLowerCase()
+      if (e.shiftKey && key === 'f') { e.preventDefault(); setPanel('search') }
+      else if (!e.defaultPrevented && (key === 's' || key === 'enter')) { e.preventDefault(); void store.compile() }
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  }, [store])
+
+  const text = store.content(store.current)
+  const words = useMemo(() => (text !== undefined && /\.(tex|ltx)$/i.test(store.current) ? countWords(text) : null), [text, store.current])
+
+  if (store.loadError) return <div className="home"><main><section><h2>This project could not be opened</h2><p>{store.loadError}</p><a href="#/">Back to projects</a></section></main></div>
+  if (!store.loaded) return null
+
+  const { missing, duplicates } = store.library
+  const canCompile = status.tools.latexmk && !!store.config.mainFile
+  const tab = (id: Panel, title: string, Icon: typeof SearchIcon) => <button className="icon" aria-label={title} title={title} aria-pressed={panel === id} onClick={() => setPanel(panel === id ? null : id)}><Icon size={18} />{id === 'references' && missing.length + duplicates.length > 0 && <span className="dot" />}</button>
+  const view = (id: Layout, title: string, Icon: typeof SearchIcon) => <button className="icon" aria-label={title} title={title} aria-pressed={layout === id} onClick={() => setLayout(id)}><Icon size={16} /></button>
+  const conflict = store.conflicts.has(store.current)
+
+  return (
+    <div className="workspace">
+      <header className="top">
+        <a className="icon" href="#/" aria-label="All projects" title="All projects"><ArrowLeft size={16} /></a>
+        <h1>{name}</h1>
+        <span className="space" />
+        {view('source', 'Source only', FileText)}{view('both', 'Source and PDF', Columns2)}{view('pdf', 'PDF only', PanelRight)}
+        <button className="icon" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Gear size={16} /></button>
+      </header>
+      <MissingTex status={status} />
+      <div className="body">
+        <nav aria-label="Panels">{tab('files', 'Files and outline', FilesIcon)}{tab('search', 'Search (Ctrl+Shift+F)', SearchIcon)}{tab('references', 'References', BookMarked)}</nav>
+        {panel && <>
+          <aside style={{ width: panel === 'references' ? Math.max(side, 320) : side }}>
+            {panel === 'files' && <><Files store={store} /><Outline store={store} /></>}
+            {panel === 'search' && <Search store={store} />}
+            {panel === 'references' && <References store={store} />}
+          </aside>
+          <Divider label="Side panel width" value={side} min={180} max={520} onChange={(x, step) => setSide(old => Math.min(520, Math.max(180, x === null ? old + step * 16 : x - 48)))} />
+        </>}
+        <div className="panes" ref={main}>
+          <section className="pane source" aria-label="Source" hidden={layout === 'pdf'} style={{ flexBasis: layout === 'both' ? `${split}%` : '100%' }}>
+            <div className="bar">
+              <span className="path">{store.current || 'No file open'}</span>
+              <span className="note" role="status">{store.isDirty(store.current) ? (conflict ? 'Not saved' : 'Saving…') : ''}</span>
+              <span className="space" />
+              {words !== null && <span className="note" title="An estimate for this file">{words.toLocaleString()} {words === 1 ? 'word' : 'words'}</span>}
+              <button className="icon" aria-label="Show this line in the PDF" title="Show this line in the PDF (Ctrl+Alt+J)" disabled={!store.pdfVersion || !status.tools.synctex} onClick={() => { if (layout === 'source') setLayout('both'); void store.showInPdf() }}><LocateFixed size={16} /></button>
+            </div>
+            {conflict && <div className="banner" role="alert">
+              <p>Another program changed or deleted this file while you had unsaved edits. Which version do you want to keep?</p>
+              <div className="inline"><button className="button" onClick={() => void store.resolveConflict(store.current, 'theirs')}>Use the one on disk</button><button className="button primary" onClick={() => void store.resolveConflict(store.current, 'mine')}>Keep mine</button></div>
+            </div>}
+            <Editor store={store} dark={dark} />
+            {text === undefined && store.current && (isImageFile(store.current)
+              ? <div className="image"><img src={store.api.rawUrl(store.current)} alt={store.current} /></div>
+              : <p className="empty">This file cannot be edited here. It is not UTF-8 text, or it is too large.</p>)}
+          </section>
+          {layout === 'both' && <Divider label="Source width" value={split} min={20} max={80} onChange={(x, step) => setSplit(old => {
+            const r = main.current!.getBoundingClientRect()
+            return Math.min(80, Math.max(20, x === null ? old + step * 2 : ((x - r.left) / r.width) * 100))
+          })} />}
+          <div className="holder" hidden={layout === 'source'}><PdfView store={store} canCompile={canCompile} /></div>
+        </div>
+      </div>
+      {showSettings && <SettingsPanel store={store} onClose={() => setShowSettings(false)} />}
+    </div>
+  )
+}
