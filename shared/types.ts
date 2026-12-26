@@ -1,6 +1,7 @@
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex'
 
-export interface FileEntry { path: string; kind: 'file' | 'folder' }
+/** `modified` is there for pictures, which are shown again when they change. */
+export interface FileEntry { path: string; kind: 'file' | 'folder'; modified?: number }
 export interface Source { content: string; version: string }
 
 export interface ProjectConfig { mainFile: string; engine: Engine }

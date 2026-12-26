@@ -1,11 +1,13 @@
-import { EditorState, RangeSet } from '@codemirror/state'
+import { history, undo } from '@codemirror/commands'
+import { EditorState, RangeSet, type TransactionSpec } from '@codemirror/state'
 import type { Decoration } from '@codemirror/view'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { backspace, blockPlace, deleteForward, enter, inlineMath, setHeading, toggleList, toggleStyle, type Command } from '../src/visual/commands.ts'
+import { addLink, backspace, blockPlace, deleteForward, enter, inlineMath, isText, lineBreak, pathAt, setHeading, startOf, toggleList, toggleStyle, type Command } from '../src/visual/commands.ts'
 import { citation, definitions, emptyContext } from '../src/visual/context.ts'
 import { drawing, hold, inlineIn, openSetup, visualField } from '../src/visual/field.ts'
+import { mend } from '../src/visual/mend.ts'
 import { readTable, scan, type Node } from '../src/visual/scan.ts'
 import { formula, widthOf } from '../src/visual/widgets.ts'
 
@@ -18,7 +20,7 @@ const files = (readdirSync(templates, { recursive: true }) as string[]).filter(f
 /** `|` marks the cursor, or both ends of the selection. */
 function stateOf(marked: string) {
   const [a, b, c] = marked.split('|')
-  return EditorState.create({ doc: a + (b ?? '') + (c ?? ''), selection: { anchor: a.length, head: c === undefined ? a.length : a.length + b.length }, extensions: drawing(emptyContext) })
+  return EditorState.create({ doc: a + (b ?? '') + (c ?? ''), selection: { anchor: a.length, head: c === undefined ? a.length : a.length + b.length }, extensions: [drawing(emptyContext), mend, history()] })
 }
 const markedText = (state: EditorState) => {
   const { from, to } = state.selection.main
@@ -102,7 +104,7 @@ it('gives the same result when reading again after an edit as when reading afres
     for (let step = 0; step < 60; step++) {
       const from = random(state.doc.length + 1)
       const to = random(3) ? from : Math.min(state.doc.length, from + random(30))
-      state = state.update({ changes: { from, to, insert: random(4) ? bits[random(bits.length)] : '' }, selection: random(2) ? { anchor: Math.min(from, state.doc.length - (to - from)) } : undefined }).state
+      state = state.update({ changes: { from, to, insert: random(4) ? bits[random(bits.length)] : '' }, selection: random(2) ? { anchor: Math.min(from, state.doc.length - (to - from)) } : undefined, filter: false }).state
       check(state)
       const fresh = scan(state.doc.toString())
       const { scan: kept } = state.field(visualField)
@@ -184,7 +186,7 @@ it('keeps the cursor out of the space before a bullet', () => {
   expect(at.update({ selection: { anchor: line.from }, userEvent: 'select' }).state.selection.main.head).toBe(line.from - 1)
 })
 it('starts new paragraphs with a blank line', () => {
-  expect(after('one| two', enter)).toBe('one\n\n| two')
+  expect(after('one| two', enter)).toBe('one\n\n|two')
   expect(after('one\n\n|', enter)).toBe('one\n\n\n|')
   expect(after('\\section{One|}\n\\label{a}\n\nText', enter)).toBe('\\section{One}\n\\label{a}\n\n|\n\nText')
   expect(after('\\begin{equation}\n  a|\n\\end{equation}', enter)).toBe(null)
@@ -199,7 +201,7 @@ it('makes headings, lists and maths', () => {
   expect(after('on|e', toggleList('itemize'))).toBe('\\begin{itemize}\n  \\item on|e\n\\end{itemize}')
   expect(after('|', toggleList('enumerate'))).toBe('\\begin{enumerate}\n  \\item |\n\\end{enumerate}')
   expect(after('\\begin{itemize}\n  \\item on|e\n\\end{itemize}', toggleList('enumerate'))).toBe('\\begin{enumerate}\n  \\item on|e\n\\end{enumerate}')
-  expect(after('\\begin{itemize}\n  \\item one\n  \\item t|wo\n\\end{itemize}\nx', toggleList('itemize'))).toBe('one\n\nt|wo\nx')
+  expect(after('\\begin{itemize}\n  \\item one\n  \\item t|wo\n\\end{itemize}\nx', toggleList('itemize'))).toBe('one\n\nt|wo\n\nx')
   expect(after('|one\n\ntwo|', toggleList('itemize'))).toBe('\\begin{itemize}\n  \\item one\n  \\item two|\n\\end{itemize}')
   expect(after('a |x| b', inlineMath)).toBe('a $|x|$ b')
   expect(after('a $x|$ b', inlineMath)).toBe('a x| b')
@@ -227,9 +229,217 @@ it('puts citations and formulas into words the reader knows', () => {
   expect([widthOf('width=0.8\\linewidth'), widthOf('width=\\textwidth'), widthOf('scale=2'), widthOf('height=1cm,width=6cm')]).toEqual(['80%', '100%', '', '6cm'])
 })
 it('stays fast in long and hostile documents', () => {
-  for (const bit of ['\\textbf{', '$', '{$', '\\[', '\\begin{align}', '\\begin{tabular}{l}', '\\begin{itemize}', '\\foo[', '`', '\\verb|', '\\begin{tabular}{l} \\end{tabular}', '\\url{', '\\item[', '\\caption{x}', '}', '\\section{x}\n', '\\input{x} ', '% x\n']) {
+  const quick = (name: string, run: () => void) => {
     const start = performance.now()
-    stateOf(bit.repeat(8000))
-    expect(performance.now() - start, bit).toBeLessThan(1500)
+    run()
+    if (process.env.TIMES) console.log(name.trim(), Math.round(performance.now() - start))
+    // They take well under half a second here; without care it was five seconds and more.
+    expect(performance.now() - start, name).toBeLessThan(2500)
   }
-}, 40_000)
+  for (const bit of ['\\textbf{', '$', '{$', '\\[', '\\begin{align}', '\\begin{tabular}{l}', '\\begin{itemize}', '\\foo[', '`', '\\verb|', '\\begin{tabular}{l} \\end{tabular}', '\\url{', '\\item[', '\\caption{x}', '}', '\\section{x}\n', '\\input{x} ', '% x\n',
+    '\\begin{x}\n', '\\lstinline[', '\\verb|a|', '\\begin{itemize}\\item ', ' \n\t', '~', '\\begin', '\\cite{a', '\\label{x}\n'])
+    quick(bit, () => { for (const text of [bit.repeat(20_000), `\\textbf{${bit.repeat(20_000)}}`, `\\documentclass{a}\\title{x}${bit.repeat(20_000)}\\begin{document}\n`]) inlineIn(EditorState.create({ doc: text, extensions: drawing(emptyContext) }), [{ from: 0, to: 2000 }]) })
+  quick('lines in bold', () => { stateOf(`\\textbf{${'line\n'.repeat(40_000)}}`) })
+  quick('titles on one line', () => { stateOf(`\\documentclass{a}\n${'\\title{}'.repeat(40_000)}\n\\begin{document}\n`) })
+  for (const bit of [' ', '\\def\\a', '\\def\\a{', '\\newcommand{', '\\def\\a[', '\\newcommand   ']) quick(`macros ${bit}`, () => { definitions(`\\def\\a${bit.repeat(40_000)}`) })
+  for (const bit of ['&', '\\hline', 'x\\hline', '\\\\', '% \n', ' ', '\\hline(', '\\cline[', '\\multicolumn{2}{', '{'])
+    quick(`table ${bit}`, () => { readTable(`\\begin{tabular}{l}${bit.repeat(60_000)}\\end{tabular}`) })
+  expect(definitions(`\\def\\big{${'x'.repeat(200)}}`).macros).toEqual({})
+}, 90_000)
+
+const nasty = String.raw`% comment before
+\documentclass{article} % class
+\usepackage[a4paper]{geometry}
+\title{My \emph{title}}
+\author{Ann % a note
+Other}
+\newcommand{\R}{\mathbb{R}}
+\begin{document}
+\maketitle
+Before: \begin{itemize}[label=--] % keep this note
+\item
+\end{itemize} and after.
+\section{One \textbf{two} $x_1$}\label{sec:one}
+Text \textbf{aaa $x+y$ cc} and \emph{aaa \textbf{bold words} cc % inner note
+more emph} then \footnote{A note with \textbf{bold}.} end % trailing
+next line \\
+last line of it.
+
+\begin{description}
+  \item[Apples] are red
+  \item[\textbf{Pears}] are green
+    \begin{enumerate}[label=(\alph*)]
+      \item inner one
+
+        second paragraph
+      \item inner two
+    \end{enumerate}
+\end{description}
+Directly after \textit{one
+two} \verb|a $ b| \cite[see][p.~3]{key} \unknown{arg $q$}{other} $a$\ldots
+\begin{verbatim}
+raw $ { % text
+
+more raw
+\end{verbatim}
+\begin{theorem}[Name] Statement $\frac{a}{b}$ here
+\begin{equation}
+  e = mc^2 % why
+\end{equation}
+goes on\end{theorem}
+\begin{figure}
+  \centering
+  \includegraphics[width=2cm]{pic}
+  \caption{A \textbf{caption}}
+\end{figure}
+\begin{tabular}{l|l} % spec
+  a & \textbf{b} \\ \hline
+  $c$ & d
+\end{tabular}
+\begin{itemize}
+\item one \item two \begin{itemize} \item deep \end{itemize} \item three
+\end{itemize}
+Final words
+\end{document}
+`
+const commands: Record<string, Command> = {
+  enter, backspace, deleteForward, lineBreak, inlineMath, addLink, bold: toggleStyle('bold'), italic: toggleStyle('italic'),
+  section: setHeading('section'), text: setHeading(''), bullets: toggleList('itemize'), numbers: toggleList('enumerate'),
+}
+/** Braces, dollar signs and environments without a partner. */
+function open(text: string): string {
+  const code = text.replace(/\\begin\{verbatim\}[\s\S]*?\\end\{verbatim\}|\\verb\|[^|\n]*\||(?<!\\)%.*/g, '')
+  let [depth, dollars] = [0, 0]
+  const names: string[] = []
+  for (const [m, side, name] of code.matchAll(/\\(begin|end)\{([a-z*]+)\}|\\[\s\S]|[{}$]/g)) {
+    if (side === 'begin') names.push(name)
+    else if (side) { if (names.pop() !== name) return `\\end{${name}}` }
+    else if (m === '{') depth++
+    else if (m === '}' && --depth < 0) return '}'
+    else if (m === '$') dollars++
+  }
+  return depth ? '{' : dollars % 2 ? '$' : names.join()
+}
+const words = (text: string) => text.replace(/\\(begin|end)\{\w+\*?\}(\[[^\]\n]*\])?|\\href\{https:\/\/\}|\\[a-zA-Z]+|\\\W/g, '').replace(/[^a-zA-Z0-9]+/g, '')
+const printed = (text: string) => words(text.replace(/(?<!\\)%.*/g, ''))
+const isOneStep = (before: EditorState, after: EditorState) => {
+  let back = after
+  undo({ state: after, dispatch: tr => { back = tr.state } })
+  return back.doc.eq(before.doc)
+}
+
+// FUZZ=1 tries every position, which takes some minutes.
+it('keeps every word and every pair whatever the command and wherever the cursor is', () => {
+  const step = process.env.FUZZ ? 1 : 29
+  const problems = new Map<string, string>()
+  const lengths = [0, 1, 6, 17, 140]
+  for (const [f, doc] of [nasty, ...files].entries()) {
+    const base = EditorState.create({ doc, extensions: [drawing(emptyContext), mend, history()] })
+    const [all, seen] = [words(doc), printed(doc)]
+    const wasOpen = open(doc)
+    for (let at = 0; at <= doc.length; at += f ? step : Math.min(step, 5)) for (const length of lengths) {
+      const head = Math.min(doc.length, at + length)
+      const state = base.update({ selection: { anchor: at, head } }).state
+      const { from, to } = state.selection.main
+      const note = (name: string, what: string) => { if (!problems.has(`${name} ${what}`)) problems.set(`${name} ${what}`, `file ${f}: ${JSON.stringify(`${doc.slice(Math.max(0, from - 60), from)}|${doc.slice(from, to)}|${doc.slice(to, to + 40)}`)}`) }
+      // Exactly a piece of markup, or part of one in view, is the user's to take away.
+      const isProse = /[a-z]{4}/.test(printed(doc.slice(from, to)))
+      for (const [name, command] of Object.entries(commands)) {
+        const change = command(state)
+        if (!change?.changes) continue
+        const next = state.update(change).state
+        const text = next.doc.toString()
+        const takesSelection = from < to && (command === enter || command === lineBreak)
+        if (takesSelection && !isProse) continue
+        if (takesSelection ? !words(text).startsWith(words(doc.slice(0, from))) || !words(text).endsWith(words(doc.slice(to))) : words(text) !== all) note(name, 'loses words')
+        else if (!takesSelection && printed(text) !== seen) note(name, 'hides words in a comment')
+        if (open(text) !== wasOpen) note(name, `leaves ${open(text)} open`)
+        if (next.selection.main.to > next.doc.length) note(name, 'loses the cursor')
+        if (!isOneStep(state, next)) note(name, 'cannot be undone')
+      }
+      const edits: Record<string, TransactionSpec> = from < to ? { delete: { changes: { from, to }, userEvent: 'delete.selection' }, type: { ...state.replaceSelection('Q'), userEvent: 'input.type' } }
+        : { backspace: { changes: { from: Math.max(0, at - 1), to: at }, userEvent: 'delete.backward' } }
+      for (const [name, edit] of Object.entries(edits)) {
+        const next = state.update(edit).state
+        const text = next.doc.toString()
+        const inText = [from, to].every(p => pathAt(state, p).every(n => p <= n.from || p >= n.to || (n.node.kind === 'span' && p >= n.start && p <= n.end) || (n.node.kind === 'table' && isText(state, p))))
+        if (from < to && inText && isProse) {
+          if (/\\documentclass/.test(doc) && !/\\documentclass/.test(text)) note(name, 'loses the setup')
+          if (open(text) !== wasOpen) note(name, `leaves ${open(text)} open`)
+          if (!printed(text).endsWith(printed(doc.slice(to)))) note(name, 'hides what follows')
+        }
+        if (!isOneStep(state, next)) note(name, 'cannot be undone')
+      }
+    }
+  }
+  expect([...problems].map(p => p.join('\n  ')).join('\n')).toBe('')
+}, process.env.FUZZ ? 3_600_000 : 60_000)
+
+/** What an edit made with the keyboard or the mouse turns the text into. */
+const edited = (marked: string, insert = '', userEvent = 'delete.selection') => {
+  const state = stateOf(marked)
+  return markedText(state.update({ ...state.replaceSelection(insert), userEvent }).state)
+}
+it('takes away only the markup of a list', () => {
+  expect(after('Before: \\begin{itemize}\n % keep this note\n \\item |\n\\end{itemize} and after.', enter)).toMatch(/^Before:\s+% keep this note\n[^]*\|[^]* and after\.$/)
+  expect(after('\\begin{description}\n  \\item[Apples] are| red\n\\end{description}', toggleList('itemize'))).toBe('\\begin{itemize}\n  \\item[Apples] are| red\n\\end{itemize}')
+  expect(after('\\begin{itemize}\n  \\item[Apples] are| red\n\\end{itemize}', toggleList('itemize'))).toBe('\\textbf{Apples} are| red')
+  expect(after('one\n\\begin{itemize}\n  \\item t|wo\n\\end{itemize}\nthree', toggleList('itemize'))).toBe('one\n\nt|wo\n\nthree')
+  expect(after('\\begin{enumerate}[label=(\\alph*), noitemsep]\n  \\item a|\n\\end{enumerate}', toggleList('itemize'))).toBe('\\begin{itemize}[ noitemsep]\n  \\item a|\n\\end{itemize}')
+  expect(after('\\begin{enumerate}[a)]\n  \\item a\n  \\item |\n  \\item b\n\\end{enumerate}', enter)).toBe('\\begin{enumerate}[a)]\n  \\item a\n\\end{enumerate}\n\n|\n\n\\begin{enumerate}[a)]\n  \\item b\n\\end{enumerate}')
+  expect(after('\\begin{itemize}\n  \\item |one\n  \\begin{itemize}\n    \\item in\n  \\end{itemize}\n\\end{itemize}', backspace)).toBe('|one\n  \\begin{itemize}\n    \\item in\n  \\end{itemize}')
+})
+it('ends styling before a break and starts it again after', () => {
+  expect(after('\\textbf{one| two}', enter)).toBe('\\textbf{one}\n\n\\textbf{|two}')
+  expect(after('\\begin{itemize}\n  \\item \\emph{a \\textbf{b|c}}\n\\end{itemize}', enter)).toBe('\\begin{itemize}\n  \\item \\emph{a \\textbf{b}}\n  \\item \\emph{\\textbf{|c}}\n\\end{itemize}')
+  expect(after('\\footnote{one| two}', enter)).toBe(null)
+  expect(after('\\begin{proposition}\none| two\n\\end{proposition}', enter)).toBe('\\begin{proposition}\none\n\n|two\n\\end{proposition}')
+  expect(after('\\begin{claimed}\none| two\n\\end{claimed}', enter)).toBe('\\begin{claimed}\none\n\n|two\n\\end{claimed}')
+})
+it('styles around whatever a selection cuts through', () => {
+  expect(after('\\textbf{aaa $x|y$ cc|}', toggleStyle('bold'))).toBe('\\textbf{aaa }|$xy$ cc|')
+  expect(after('\\emph{aaa \\textbf{b|b} cc|}', toggleStyle('italic'))).toBe('\\emph{aaa }\\textbf{b|b} cc|')
+  expect(after('\\author{|Ann % a\nBo|}', toggleStyle('bold'))).toBe('\\author{\\textbf{|Ann} % a\n\\textbf{Bo|}}')
+  expect(after('|a $x$ b|', inlineMath)).toBe(null)
+})
+it('leaves setup, verbatim and comments alone', () => {
+  for (const text of ['|\\documentclass{a}\n\\begin{document}\nx', '\\begin{verbatim}\na|b\n\\end{verbatim}', 'a % b|c', '\\[ a|b \\]'])
+    for (const [name, command] of Object.entries(commands)) if (!/^(backspace|deleteForward|text)$/.test(name)) expect(after(text, command) ?? text, `${name} in ${text}`).toBe(text)
+  const fresh = stateOf('|\\documentclass{a}\n\\begin{document}\n\n\\maketitle\n\\section{One}\n\nHello\n')
+  expect(fresh.sliceDoc(startOf(fresh)).startsWith('Hello')).toBe(true)
+  expect(after('a|', lineBreak)).toBe('a\\\\\n|')
+  expect(after('a|\nb', lineBreak)).toBe('a\\\\\n|b')
+  expect(shown(stateOf('\\dag* x |'))).toBe('†* x ')
+})
+it('keeps markup whole when a selection is deleted or typed over', () => {
+  expect(edited('\\textbf{|bold| words}')).toBe('\\textbf{| words}')
+  expect(edited('x| y \\textbf{a|b}')).toBe('x|\\textbf{b}')
+  expect(edited('\\textbf{a|b} c|d', 'Z', 'input.type')).toBe('\\textbf{aZ|}d')
+  expect(edited('\\section{On|e}\n\nText he|re')).toBe('\\section{On|}\n\nre')
+  expect(edited('\\begin{itemize}\n  \\item o|ne\n\\end{itemize}\n\nAft|er')).toBe('\\begin{itemize}\n  \\item o|\n\\end{itemize}\ner')
+  expect(edited('Te|xt\n\\begin{itemize}\n  \\item one\n  \\item tw|o\n\\end{itemize}')).toBe('Te|\n\\begin{itemize}\n  \\item o\n\\end{itemize}')
+  expect(edited('a % no|te\nmo|re')).toBe('a % no|\nre')
+  expect(edited('a \\ldots| and |more')).toBe('a \\ldots| more')
+  expect(edited('a |\\begin{itemize}|\n\\item b')).toBe('a |\n\\item b')
+  expect(edited('|\\documentclass{a}\n\\begin{document}\nAll\n\\end{document}|', 'New', 'input.paste')).toBe('\\documentclass{a}\n\\begin{document}\n\nNew|\n\\end{document}')
+  expect(edited('|\\documentclass{a}\n\\begin{document}\nAll|', '\\documentclass{b}', 'input.paste')).toBe('\\documentclass{b}|')
+  expect(edited('a % note|\n|b')).toBe('a % note|\nb')
+})
+it('steps over the markup of a command instead of cutting into it', () => {
+  const press = (marked: string, by: 1 | -1, userEvent = by < 0 ? 'delete.backward' : 'delete.forward') => {
+    const state = stateOf(marked)
+    const { head } = state.selection.main
+    return markedText(state.update({ changes: { from: Math.min(head, head + by), to: Math.max(head, head + by) }, userEvent }).state)
+  }
+  expect(press('a \\textbf{b}| c', -1)).toBe('a \\textbf{b|} c')
+  expect(press('a \\textbf{b|} c', -1)).toBe('a \\textbf{|} c')
+  expect(press('a \\textbf{|} c', -1)).toBe('a | c')
+  expect(press('a \\textbf{|b} c', -1)).toBe('a |\\textbf{b} c')
+  expect(press('a |\\textbf{b} c', 1)).toBe('a \\textbf{|b} c')
+  expect(press('a |\\textbf{b} c', 1, 'input.type.compose')).toBe('a \\textbf{|b} c')
+  expect(press('a \\text|bf{b} c', 1)).toBe('a \\text|f{b} c')
+  expect(after('a |', inlineMath)).toBe('a \\(|\\)')
+  expect(press('a \\(|\\)', -1)).toBe('a |')
+  expect(edited('\\begin{itemize}|\n\\item a\n\\end{itemize}\n|b')).toBe('\\begin{itemize}|\\item \n\\end{itemize}\nb')
+  expect(after('\\begin{itemize}\n\\item |a\n\\end{itemize}', lineBreak)).toBe(null)
+})

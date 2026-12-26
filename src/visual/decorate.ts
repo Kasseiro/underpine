@@ -1,7 +1,7 @@
 import type { Range as Selected } from '@codemirror/state'
 import { Decoration, type EditorView } from '@codemirror/view'
 import type { Context } from './context.ts'
-import { framesAt, isKnown, lists, type Chunk, type Frame, type Node } from './scan.ts'
+import { framesAt, isKnown, lastUpTo, lists, type Chunk, type Frame, type Node } from './scan.ts'
 import { Action, formula, Maths, Picture, Table, Text } from './widgets.ts'
 
 export interface Selection { from: number; to: number }
@@ -15,11 +15,12 @@ export interface Drawing {
   atoms: Selected<Decoration>[]
 }
 
-const mark = (className: string) => Decoration.mark({ class: className })
-const marks = new Map<string, Decoration>()
-const styled = (className: string) => marks.get(className) ?? (marks.set(className, mark(className)), marks.get(className)!)
-const rows = new Map<string, Decoration>()
-const row = (className: string) => rows.get(className) ?? (rows.set(className, Decoration.line({ class: className })), rows.get(className)!)
+const cached = (make: (className: string) => Decoration) => {
+  const made = new Map<string, Decoration>()
+  return (className: string) => made.get(className) ?? (made.set(className, make(className)), made.get(className)!)
+}
+const styled = cached(className => Decoration.mark({ class: className }))
+const row = cached(className => Decoration.line({ class: className }))
 const link = (url: string) => Decoration.mark({ class: 'vis-link', attributes: { 'data-url': url, title: `${url}\nCtrl+click to open` } })
 const space = new Text(' ')
 
@@ -74,8 +75,9 @@ export function decorate(text: string, chunk: Chunk, base: number, selection: re
     atoms.push(deco.range(base + from, base + to))
   }
   const line = (at: number, className: string) => inline.push(row(className).range(base + at))
-  const lineOf = (at: number) => chunk.lines.findLast(l => l.at <= at)?.at ?? 0
-  const sourceLines = (from: number, to: number, className = 'vis-code') => { for (const l of chunk.lines) if (l.at >= from && l.at <= to) line(l.at, className) }
+  const lineIndex = (at: number) => lastUpTo(chunk.lines, l => l.at, at)
+  const lineOf = (at: number) => chunk.lines[lineIndex(at)]?.at ?? 0
+  const sourceLines = (from: number, to: number, className = 'vis-code') => { for (let i = lineIndex(from); i < chunk.lines.length && chunk.lines[i].at <= to; i++) if (chunk.lines[i].at >= from) line(chunk.lines[i].at, className) }
   const source = (node: Node) => {
     style(node.from, node.to, 'vis-source')
     if (text.slice(node.from, node.to).includes('\n')) sourceLines(node.from, node.to)
@@ -135,7 +137,7 @@ export function decorate(text: string, chunk: Chunk, base: number, selection: re
       case 'math': {
         const lines = node.lines
         const [first, last] = lines ?? [from, to]
-        const drawn = (preview: boolean) => new Maths(node.text, formula(name, node.text), node.display, context.macros, preview)
+        const drawn = (preview: boolean) => new Maths(node.text, node.start - (preview ? last : first), formula(name, node.text), node.display, context.macros, preview)
         if (!open) return hide(first, last, first, last, drawn(false), !!lines)
         source(node)
         if (lines) {
@@ -169,7 +171,7 @@ export function decorate(text: string, chunk: Chunk, base: number, selection: re
         if (open || !hasLook(name)) return source(node)
         if (name === 'abstract') line(lineOf(from), 'vis-centre')
         const title = Object.hasOwn(context.theorems, name) ? context.theorems[name] : name === 'proof' ? 'Proof' : name === 'abstract' ? 'Abstract' : name === 'frame' ? 'Slide' : ''
-        return hideLines(node, title ? new Text(title + (node.options[0] ? ` (${node.options[0]})` : ''), name === 'frame' ? 'vis-note' : 'vis-named', '', from - (node.lines?.[0] ?? from) + 7 + name.length) : undefined)
+        return hideLines(node, title ? new Text(title + (node.options[0] ? ` (${node.options[0]})` : ''), name === 'frame' ? 'vis-note' : 'vis-named', '', to - (node.lines?.[0] ?? from) - (node.options.length ? 1 : 0)) : undefined)
       }
       case 'end': return open || !hasLook(name) ? source(node) : hideLines(node)
       case 'table': {

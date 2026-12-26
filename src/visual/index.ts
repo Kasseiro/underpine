@@ -3,12 +3,14 @@ import { EditorView, keymap, ViewPlugin, type KeyBinding } from '@codemirror/vie
 import '@fontsource-variable/geist/wght-italic.css'
 import 'katex/dist/katex.min.css'
 import type { ProjectStore } from '../store.ts'
-import { backspace, deleteForward, enter, inlineMath, lineBreak, toggleList, toggleStyle, type Command } from './commands.ts'
+import { addLink, backspace, deleteForward, enter, inlineMath, isText, lineBreak, toggleList, toggleStyle, type Command } from './commands.ts'
 import { contextOf } from './context.ts'
+import { mend } from './mend.ts'
 import { drawing, hold, setContext, visualField } from './field.ts'
-import { insertLink, noteState } from './Toolbar.tsx'
+import { noteState } from './Toolbar.tsx'
 import './visual.css'
 export { Toolbar } from './Toolbar.tsx'
+export { startOf } from './commands.ts'
 
 /** Leaves the key alone when the command does not apply. */
 const run = (command: Command) => (view: EditorView): boolean => {
@@ -21,13 +23,15 @@ const always = (command: Command) => (view: EditorView) => { run(command)(view);
 const keys: KeyBinding[] = [
   { key: 'Mod-b', run: always(toggleStyle('bold')) },
   { key: 'Mod-i', run: always(toggleStyle('italic')) },
-  { key: 'Mod-k', run: view => { insertLink(view); return true }, preventDefault: true },
+  { key: 'Mod-k', run: always(addLink) },
   { key: 'Mod-Shift-7', run: always(toggleList('enumerate')) },
   { key: 'Mod-Shift-8', run: always(toggleList('itemize')) },
   { key: 'Mod-Alt-m', run: always(inlineMath) },
   { key: 'Enter', run: run(enter), shift: run(lineBreak) },
   { key: 'Backspace', run: run(backspace) },
   { key: 'Delete', run: run(deleteForward) },
+  // Indentation does not show in text, so it would only pile up out of sight.
+  { key: 'Tab', run: view => isText(view.state), shift: view => isText(view.state) },
 ]
 
 /** Keeps the text still while the mouse is down, and for as long as a double click may follow. */
@@ -82,6 +86,7 @@ export function visual(store: ProjectStore): Extension {
   const current = contextOf(store)
   return [
     drawing(current()),
+    mend,
     keymap.of(keys),
     Prec.highest(mouse),
     follow(store, current),
