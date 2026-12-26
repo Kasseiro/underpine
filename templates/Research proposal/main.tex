@@ -1,0 +1,132 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage[tableposition=top]{caption}
+\usepackage{pgfgantt}
+\usepackage{csquotes}
+\usepackage[backend=biber,style=numeric-comp]{biblatex}
+\usepackage[hidelinks]{hyperref}
+
+\addbibresource{references.bib}
+
+\title{Project title: short, specific and easy to remember}
+\author{Your name \\ Department, University}
+\date{Name of the call or programme \\ \today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  Write this last, for a reader from another field. Say what is not known, what
+  you will do about it, and what will be different afterwards.
+\end{abstract}
+
+\section{Background}
+\label{sec:background}
+
+Explain the problem and what earlier work has shown. End with the gap that this
+project fills. Cite the work you build on: small studies, for example, often miss
+real effects and overstate those they find~\cite{button2013power}.
+
+\section{Aims}
+\label{sec:aims}
+
+The overall aim is to \dots{} The project has three parts:
+\begin{enumerate}[label=\textbf{Aim \arabic*.}, ref=\arabic*, leftmargin=*]
+  \item \label{aim:first} Describe \dots
+  \item \label{aim:second} Test whether \dots
+  \item \label{aim:third} Develop \dots
+\end{enumerate}
+
+\section{Methods}
+\label{sec:methods}
+
+Take the aims in turn. For Aim~\ref{aim:first}, say what data you will collect,
+how much, and how you will analyse it. For Aim~\ref{aim:second}, say what result
+would prove you wrong. Aim~\ref{aim:third} builds on the first two.
+
+\section{Work plan}
+\label{sec:plan}
+
+Figure~\ref{fig:plan} shows the work by quarter.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{ganttchart}[
+    x unit=0.95cm, y unit title=0.6cm, y unit chart=0.6cm,
+    hgrid, vgrid={*{3}{draw=none}, dotted},
+    title height=1, bar height=0.5, bar/.style={fill=black!55, draw=none},
+    milestone/.append style={fill=black}, milestone left shift=0.25, milestone right shift=-0.25,
+  ]{1}{12}
+    \gantttitle{Year 1}{4} \gantttitle{Year 2}{4} \gantttitle{Year 3}{4} \\
+    \gantttitlelist{1,...,4}{1} \gantttitlelist{1,...,4}{1} \gantttitlelist{1,...,4}{1} \\
+    \ganttbar{Aim 1}{1}{4} \\
+    \ganttbar{Aim 2}{3}{9} \\
+    \ganttbar{Aim 3}{8}{12} \\
+    \ganttmilestone{First paper}{5} \\
+    \ganttmilestone{Final report}{12}
+  \end{ganttchart}
+  \caption{Work plan. A bar goes from its first to its last quarter.}
+  \label{fig:plan}
+\end{figure}
+
+Table~\ref{tab:risks} lists what could go wrong. Reviewers trust a plan that has
+thought of this.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Main risks and what we will do about them.}
+  \label{tab:risks}
+  \begin{tabularx}{\linewidth}{lXX}
+    \toprule
+    Aim & Risk & Plan \\
+    \midrule
+    \ref{aim:first}  & Too few people take part & Start recruiting early, and keep a second site ready \\
+    \ref{aim:second} & The effect is too small to see & Set the sample size from a pilot study \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Expected results and impact}
+\label{sec:impact}
+
+Say what will exist at the end, who will use it, and how they will hear of it.
+
+\section{Data and open science}
+\label{sec:data}
+
+Say what data you will share, where, and under which licence. Good data can be
+found, accessed, combined and reused~\cite{wilkinson2016fair}. Many journals also
+have rules for sharing code and materials~\cite{nosek2015open}.
+
+\section{Budget}
+\label{sec:budget}
+
+Explain why each cost in Table~\ref{tab:budget} is needed.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Budget in euros.}
+  \label{tab:budget}
+  \begin{tabular}{lrrrr}
+    \toprule
+    Item      & Year 1 & Year 2 & Year 3 & Total \\
+    \midrule
+    Salaries  & 0 & 0 & 0 & 0 \\
+    Equipment & 0 & 0 & 0 & 0 \\
+    Travel    & 0 & 0 & 0 & 0 \\
+    \midrule
+    Total     & 0 & 0 & 0 & 0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\printbibliography
+
+\end{document}

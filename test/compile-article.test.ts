@@ -12,11 +12,11 @@ it.skipIf(!hasTex)('compiles, reports errors and links source to PDF', { timeout
   expect(readdirSync(dir).sort()).toEqual(['main.tex', 'references.bib'])
   expect((await call('GET', `${at}/pdf`)).rawPayload.subarray(0, 5).toString()).toBe('%PDF-')
 
-  const { box } = (await call('GET', `${at}/to-pdf?path=main.tex&line=43`)).json()
+  const { box } = (await call('GET', `${at}/to-pdf?path=main.tex&line=44`)).json()
   expect(box.page).toBe(1)
   const { place } = (await call('GET', `${at}/to-source?page=1&x=${box.x + 5}&y=${box.y + box.height / 2}`)).json()
   expect(place.path).toBe('main.tex')
-  expect(Math.abs(place.line - 43)).toBeLessThanOrEqual(3)
+  expect(Math.abs(place.line - 44)).toBeLessThanOrEqual(3)
 
   // A template must not be able to run programs through shell escape or its own latexmkrc.
   writeFileSync(join(dir, 'latexmkrc'), `system("touch '${dir}/ran-rc'");`)

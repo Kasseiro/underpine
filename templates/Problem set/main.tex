@@ -1,0 +1,115 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\coursename}{Course name}
+\newcommand{\sheet}{Problem set 1}
+\newcommand{\student}{Your name}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\coursename}
+\fancyhead[C]{\sheet}
+\fancyhead[R]{\student}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{14pt}
+
+\theoremstyle{definition}
+\newtheorem{problem}{Problem}
+\theoremstyle{plain}
+\newtheorem{lemma}{Lemma}
+\newenvironment{solution}{\begin{proof}[Solution]}{\end{proof}}
+
+% Parts of a problem are lettered (a), (b), (c).
+\newlist{parts}{enumerate}{1}
+\setlist[parts]{label=(\alph*)}
+
+% Short names for symbols you write often.
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\R}{\mathbb{R}}
+
+\begin{document}
+
+\begin{center}
+  {\Large\bfseries \sheet} \\[4pt]
+  \student{} \quad \today
+\end{center}
+
+\begin{problem}
+  \label{prob:root}
+  Prove that $\sqrt{2}$ is irrational.
+\end{problem}
+
+A result you use more than once can be a lemma of its own.
+
+\begin{lemma}
+  \label{lem:even}
+  Let $n \in \Z$. If $n^2$ is even, then $n$ is even.
+\end{lemma}
+
+\begin{proof}
+  If $n$ is odd, then $n = 2k + 1$ for some $k \in \Z$, and
+  $n^2 = 2(2k^2 + 2k) + 1$ is odd too.
+\end{proof}
+
+\begin{solution}
+  Suppose $\sqrt{2} = a/b$, where $a, b \in \Z$ have no common factor. Then
+  $a^2 = 2b^2$, so $a$ is even by Lemma~\ref{lem:even}. Write $a = 2c$. Then
+  $b^2 = 2c^2$, so $b$ is even as well. This contradicts the choice of $a$ and
+  $b$.
+\end{solution}
+
+\begin{problem}
+  \label{prob:odd}
+  Let $S_n = 1 + 3 + 5 + \dots + (2n - 1)$ for $n \in \N$, $n \ge 1$.
+  \begin{parts}
+    \item Compute $S_1$, $S_2$ and $S_3$, and guess a formula for $S_n$.
+    \item Prove the formula by induction.
+  \end{parts}
+\end{problem}
+
+\begin{solution}
+  \begin{parts}
+    \item $S_1 = 1$, $S_2 = 4$ and $S_3 = 9$, which suggests $S_n = n^2$.
+    \item The formula holds for $n = 1$. If it holds for $n$, then
+      \begin{align*}
+        S_{n+1} &= S_n + (2n + 1) \\
+                &= n^2 + 2n + 1   && \text{by the assumption} \\
+                &= (n + 1)^2 .
+      \end{align*}
+      So it holds for every $n \ge 1$. \qedhere
+  \end{parts}
+\end{solution}
+
+\begin{problem}
+  \label{prob:integral}
+  Let $f \colon \R \to \R$ be given by
+  \[
+    f(x) =
+    \begin{cases}
+      x e^{-x} & \text{if } x \ge 0, \\
+      0        & \text{if } x < 0.
+    \end{cases}
+  \]
+  Compute $\int_{-\infty}^{\infty} f(x) \, dx$.
+\end{problem}
+
+\begin{solution}
+  Integration by parts gives
+  \begin{equation}
+    \label{eq:integral}
+    \int_0^{\infty} x e^{-x} \, dx
+      = \Bigl[ -x e^{-x} \Bigr]_0^{\infty} + \int_0^{\infty} e^{-x} \, dx
+      = 0 + 1 = 1 .
+  \end{equation}
+  Since $f$ is zero for $x < 0$, the answer is the value in~\eqref{eq:integral}.
+\end{solution}
+
+\end{document}

@@ -1,0 +1,53 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.8cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{tikz}
+\usepackage{csquotes}
+\usepackage[backend=biber,style=numeric]{biblatex}
+\usepackage[hidelinks]{hyperref}
+
+\addbibresource{references.bib}
+
+% One counter for everything, so that 1.3 always comes after 1.2.
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Exercise}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\DeclareMathOperator{\spn}{span}
+
+% \lecture{date}{title} starts a new lecture.
+\newcommand{\lecture}[2]{\section{#2}\noindent\textit{#1}\par\medskip}
+
+\title{Linear Algebra \\ \large Lecture notes}
+\author{Your name \\ Lecturer: Name}
+\date{Autumn term}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+
+\section*{About these notes}
+
+Say what the course covers, what the reader should know already, and which book it
+follows, such as \textcite{axler2015linear}. The two lectures here are examples:
+replace them with your own.
+
+% One file for each lecture. In Underpine you can compile just the one you are writing.
+\include{lectures/01-vector-spaces}
+\include{lectures/02-linear-maps}
+
+\printbibliography[heading=bibintoc]
+
+\end{document}

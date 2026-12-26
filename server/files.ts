@@ -3,7 +3,7 @@ import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
-import { defaultSettings, isTextFile, type FileEntry, type ProjectConfig, type ProjectInfo, type Settings, type Source } from '../shared/types.ts'
+import { defaultSettings, isTextFile, type FileEntry, type ProjectConfig, type ProjectInfo, type Settings, type Source, type Template } from '../shared/types.ts'
 
 export class HttpError extends Error {
   statusCode: number
@@ -192,9 +192,11 @@ export async function listProjects(): Promise<ProjectInfo[]> {
 
 const templateFolders = () => [join(folders.config, 'templates'), folders.builtinTemplates]
 
-export async function listTemplates(): Promise<string[]> {
-  const names = await Promise.all(templateFolders().map(f => readdir(f, { withFileTypes: true }).then(l => l.filter(d => d.isDirectory() && !d.name.startsWith('.')).map(d => d.name), () => [])))
-  return [...new Set(names.flat())].sort()
+/** The user's own templates come first, and hide built-in ones with the same name. */
+export async function listTemplates(): Promise<Template[]> {
+  const own: string[] = await readdir(join(folders.config, 'templates'), { withFileTypes: true }).then(l => l.filter(d => d.isDirectory() && !d.name.startsWith('.')).map(d => d.name).sort(), () => [])
+  const builtin: Record<string, string> = JSON.parse(await readFile(join(folders.builtinTemplates, 'descriptions.json'), 'utf8'))
+  return [...own.map(name => ({ name })), ...Object.entries(builtin).filter(([name]) => !own.includes(name)).map(([name, description]) => ({ name, description }))]
 }
 
 export async function createProject(name: string, template: string) {

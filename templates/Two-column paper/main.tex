@@ -1,0 +1,128 @@
+\documentclass[conference]{IEEEtran}
+% For a journal, use [journal] here. Check the author guide before you submit:
+% it says which options, fonts and page limits apply.
+
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{url}
+
+\title{Paper Title in Title Case}
+
+\author{%
+  \IEEEauthorblockN{First Author}
+  \IEEEauthorblockA{Department, University\\
+    City, Country\\
+    first.author@example.org}
+  \and
+  \IEEEauthorblockN{Second Author}
+  \IEEEauthorblockA{Department, University\\
+    City, Country\\
+    second.author@example.org}}
+
+\begin{document}
+
+\maketitle
+\suppressfloats[t] % no figure or table above the abstract
+
+\begin{abstract}
+  Say what the problem is, what you did, what you found and what it means, in
+  150 to 250 words. Leave out citations and abbreviations: many people read only
+  this part.
+\end{abstract}
+
+\begin{IEEEkeywords}
+  first keyword, second keyword, third keyword
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:introduction}
+
+Open with the problem and who it matters to. Then say what is
+missing from earlier work, and end with what this paper adds:
+\begin{itemize}
+  \item the first contribution, in one sentence;
+  \item the second contribution, in one sentence.
+\end{itemize}
+
+Section~\ref{sec:method} describes the method and Section~\ref{sec:results} the
+results.
+
+\section{Related Work}
+\label{sec:related}
+
+Group earlier work by idea, not paper by paper. Citations are numbered in the
+order they appear~\cite{shannon1948communication}, and several can share one
+bracket~\cite{shannon1948communication, knuth1984literate}.
+
+\section{Method}
+\label{sec:method}
+
+Give enough detail for someone else to repeat the work. Define every symbol you
+use: the entropy of a source that sends symbol~$i$ with probability~$p_i$ is
+\begin{equation}
+  \label{eq:entropy}
+  H = -\sum_{i=1}^{n} p_i \log_2 p_i .
+\end{equation}
+Refer to it later as~\eqref{eq:entropy}.
+
+\begin{figure}[t]
+  \centering
+  % Put your picture in the project and write its file name here.
+  \includegraphics[width=\linewidth]{example-image}
+  \caption{Say what the figure shows and what the reader should notice.}
+  \label{fig:overview}
+\end{figure}
+
+Fig.~\ref{fig:overview} is as wide as one column. Use \texttt{figure*} instead
+of \texttt{figure} for one that runs across both.
+
+\section{Results}
+\label{sec:results}
+
+Start with the main result. Table~\ref{tab:results} compares the methods. Say in
+the text what the reader should see in it, and give the uncertainty of each number
+that matters.
+
+\subsection{A Closer Look}
+
+Use subsections when a section answers more than one question. Here you could show
+which part of the method makes the difference.
+
+\begin{table}[t]
+  \centering
+  \caption{Put the Caption Above a Table}
+  \label{tab:results}
+  \begin{tabular}{lrr}
+    \toprule
+    Method   & Accuracy (\%) & Time (s) \\
+    \midrule
+    Baseline & 00.0          & 0.0      \\
+    Ours     & 00.0          & 0.0      \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Discussion}
+\label{sec:discussion}
+
+Explain what the results mean and how they fit with the work in
+Section~\ref{sec:related}. Then say where the method fails and what could make the
+comparison unfair. Readers trust a paper that names its own limits.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Answer the question from Section~\ref{sec:introduction} in a few sentences, and
+name the next step.
+
+\section*{Acknowledgment}
+
+Thank the people and funders who helped.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

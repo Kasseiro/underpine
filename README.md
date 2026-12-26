@@ -41,6 +41,9 @@ existing work, copy its folder there.
 - Changes save as you type. If another program edits the same file, you choose
   which version to keep
 
+- Templates to start from: articles, IEEE papers, theses, reviews, proposals, lab
+  reports, essays, problem sets, lecture notes, slides, posters, CVs and letters
+
 **Compiling**
 - pdfLaTeX, XeLaTeX and LuaLaTeX, with Biber or BibTeX
 - Jump from a source line to the PDF with Ctrl+Alt+J, and back by
@@ -57,7 +60,7 @@ existing work, copy its folder there.
 
 **Customising**
 - Light and dark themes, editor colours, fonts, Vim and Emacs keys, snippets
-- Your own document templates: put a folder in `~/.config/underpine/templates`
+- Your own document templates, next to the built-in ones: put a folder in `~/.config/underpine/templates`
 
 ## Speed
 
@@ -101,6 +104,11 @@ npm run dev        # http://localhost:5173, reloads as you edit
 npm test           # compile tests are skipped without TeX Live
 npm run typecheck
 ```
+
+The built-in templates are in `templates/`, with their descriptions in
+`templates/descriptions.json`. After changing one, run
+`node scripts/previews.ts "Lab report"` to renew its picture. This needs
+`pdftoppm` from poppler-utils.
 
 ## Licence
 

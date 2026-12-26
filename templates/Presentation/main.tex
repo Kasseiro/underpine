@@ -2,14 +2,19 @@
 
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
+\usepackage{booktabs}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
 
 \title{Presentation title}
 \author{Your name}
+\institute{Department, University}
 \date{\today}
 
 \begin{document}
 
-\begin{frame}
+\begin{frame}[plain]
   \titlepage
 \end{frame}
 
@@ -22,10 +27,47 @@
   \end{itemize}
 \end{frame}
 
+\section{Method}
+
+\begin{frame}{What we did}
+  \begin{columns}
+    \begin{column}{0.45\textwidth}
+      Put a few words beside a picture. An equation needs time, so show only one:
+      \[
+        \bar{x} = \frac{1}{n} \sum_{i=1}^{n} x_i
+      \]
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      % Put your picture in the project and write its file name here.
+      \includegraphics[width=\linewidth]{example-image}
+    \end{column}
+  \end{columns}
+\end{frame}
+
 \section{Results}
 
 \begin{frame}{What we found}
   State one result per slide.
+  \begin{center}
+    \begin{tabular}{lr}
+      \toprule
+      Group & Mean \\
+      \midrule
+      A     & 0.0  \\
+      B     & 0.0  \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+\end{frame}
+
+\section{Conclusion}
+
+\begin{frame}{What to remember}
+  % <2-> means: show this from the second click on.
+  \begin{enumerate}
+    \item The main finding, in plain words.
+    \item<2-> What should happen next.
+  \end{enumerate}
 \end{frame}
 
 \end{document}
