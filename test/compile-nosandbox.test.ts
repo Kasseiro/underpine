@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { delimiter, join } from 'node:path'
@@ -28,6 +28,22 @@ it.skipIf(!hasTex)('still keeps documents in check without a sandbox', { timeout
   expect(remote.issues).toContainEqual(expect.objectContaining({ message: expect.stringContaining('bibliography was left out') }))
   expect(asked).toBe(0)
   server.close()
+
+  // latexmk looks up files that the log names, and the document writes the log.
+  for (const name of ['<`mkdir planted`>', 'x" | mkdir planted | "', 'x$(mkdir planted)']) {
+    page('', `\\typeout{Package foo Info: Source file: ${name}}\\typeout{}\\typeout{No file ${name}.}\\typeout{}`)
+    await compile()
+    expect(existsSync(join(dir, 'planted'))).toBe(false)
+  }
+  writeFileSync(join(dir, 'pdflatex.fmt'), 'x')
+  expect((await call('POST', `${at}/compile`, { chapter: null })).statusCode).toBe(400)
+  rmSync(join(dir, 'pdflatex.fmt'))
+
+  if (process.platform === 'win32') {
+    writeFileSync(join(dir, 'kpsewhich'), 'MZ and so on')
+    expect((await call('POST', `${at}/compile`, { chapter: null })).statusCode).toBe(400)
+    rmSync(join(dir, 'kpsewhich'))
+  }
 
   // Lua could write anywhere, so it does not run at all.
   await call('PUT', `${at}/config`, { mainFile: 'main.tex', engine: 'lualatex' })

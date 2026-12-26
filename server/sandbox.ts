@@ -14,6 +14,8 @@ import { promisify } from 'node:util'
 import { folders, windows } from './files.ts'
 
 const run = promisify(execFile)
+// Windows would otherwise look for programs in the current folder first, which can be a project.
+if (windows) process.env.NoDefaultCurrentDirectoryInExePath = '1'
 
 export async function findProgram(name: string): Promise<string | null> {
   if (windows) name += '.exe'
@@ -55,8 +57,11 @@ const readable = () => (trees ??= (async () => {
 })())
 
 /** Windows programs do not start without some of these. */
-const keptOnWindows = /^(SYSTEM(ROOT|DRIVE)|WINDIR|COMSPEC|PATHEXT|TEMP|TMP|USERPROFILE|(LOCAL)?APPDATA|PROGRAM(DATA|FILES.*)|PROCESSOR_ARCHITE\w+)$/i
+const keptOnWindows = /^(SYSTEM(ROOT|DRIVE)|WINDIR|COMSPEC|NODEFAULTCURRENTDIRECTORYINEXEPATH|TEMP|TMP|USERPROFILE|(LOCAL)?APPDATA|PROGRAM(DATA|FILES.*)|PROCESSOR_ARCHITE\w+)$/i
 const kept = /^(PATH|HOME|USER|LANG|LANGUAGE|LC_\w+|TZ|TEX\w*|BIBINPUTS|BSTINPUTS|MF\w*|SOURCE_DATE_EPOCH|FORCE_SOURCE_DATE)$/i
+
+/** Memory and file size limits for a short job on data from a document. */
+export const limits = async () => (await findProgram('prlimit') ? ['prlimit', '--as=2000000000', '--fsize=200000000', '--'] : [])
 
 export interface Command { file: string; args: string[]; env: NodeJS.ProcessEnv }
 export interface Access { root: string; cache: string; writable: string[]; readonly?: string[] }
@@ -65,7 +70,7 @@ export interface Access { root: string; cache: string; writable: string[]; reado
 export async function confined(command: string[], { root, cache, writable, readonly = [] }: Access, extra: NodeJS.ProcessEnv = {}): Promise<Command> {
   // TeX may write to its font cache, so no two projects share one.
   await Promise.all([mkdir(cache, { recursive: true }), biberVersion()])
-  const env: NodeJS.ProcessEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => kept.test(k) || (windows && keptOnWindows.test(k)))), ...extra, TEXMFVAR: cache, PAR_GLOBAL_TMPDIR: biberFolder, max_print_line: '10000' }
+  const env: NodeJS.ProcessEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => kept.test(k) || (windows && keptOnWindows.test(k)))), ...(windows && { PATHEXT: '.COM;.EXE;.BAT;.CMD' }), ...extra, TEXMFVAR: cache, PAR_GLOBAL_TMPDIR: biberFolder, max_print_line: '10000' }
   // A document that never stops writing should not fill the disk.
   const limited = await findProgram('prlimit') ? ['prlimit', '--fsize=1000000000', '--', ...command] : command
   if (!await sandboxWorks()) return { file: limited[0], args: limited.slice(1), env }

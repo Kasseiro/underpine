@@ -43,7 +43,7 @@ export const steps: Step[] = [
   {
     id: 'compile', place: 'project', title: 'Saved and compiled as you write', target: '.preview > .bar, .preview > .problems', stage: { problems: true },
     text: canCompile => canCompile
-      ? 'There is no save button, and the PDF follows when you pause. Turn off Live to compile only on Ctrl+S. Click an error to go to its line. Long documents split with `\\include` also get “This chapter only”.'
+      ? 'There is no save button, and the PDF follows when you pause. Turn off Live to compile only on Ctrl+S. Click an error to go to its line. Long documents split with `\\include` also get “Chapter only”.'
       : 'There is no save button. Making the PDF needs TeX Live, which is not installed yet: the box at the top says how to get it. After that, errors are listed here, and a click takes you to the line.',
   },
   {

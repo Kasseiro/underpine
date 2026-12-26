@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import type { ProjectInfo, Status } from '../shared/types.ts'
 import { api } from './api.ts'
 import { ClaudeCode } from './ClaudeCode.tsx'
+import { Logo } from './Logo.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
 import { tour } from './Tour.tsx'
 
@@ -42,7 +43,7 @@ export function Home({ status }: { status: Status }) {
 
   return (
     <div className="home">
-      <header><h1><img src="/icon.svg" alt="" width={24} height={24} /> Underpine</h1><span className="space" /><button className="button quiet" onClick={() => tour.start()}>Take the tour</button><ClaudeCode status={status} /><button className="icon" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Gear size={16} /></button></header>
+      <header><h1><Logo size={36} /> Underpine</h1><span className="space" /><button className="button quiet" onClick={() => tour.start()}>Take the tour</button><ClaudeCode status={status} /><button className="icon" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Gear size={16} /></button></header>
       <SetupNotice status={status} />
       <main>
         <section>

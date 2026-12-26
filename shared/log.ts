@@ -7,7 +7,9 @@ const tidy = (path: string) => path.replace(/^"|"$/g, '').replace(/^\.\//, '')
  * `files` are the project's own files; TeX does not mark where a name with spaces or brackets ends.
  */
 export function parseLog(log: string, root = '', files: string[] = []): Issue[] {
-  const odd = files.filter(f => /[\s()]/.test(f)).sort((a, b) => b.length - a.length)
+  const unusual = files.filter(f => /[\s()]/.test(f)).sort((a, b) => b.length - a.length)
+  // Each is compared with much of the log, which takes too long when there are very many.
+  const odd = unusual.length > 100 ? [] : unusual
   const known = (text: string) => { for (const f of odd) for (const start of ['./', '']) if (text.startsWith(start + f)) return start + f }
   const issues: Issue[] = []
   const stack: (string | null)[] = []
@@ -51,6 +53,10 @@ export function parseLog(log: string, root = '', files: string[] = []): Issue[] 
       issues.push({ level: 'error', message: message.replace(/^(LaTeX|Package \S+|Class \S+) Error: /, ''), file: located ? local(located[1]) : here(), line: lineNo, detail: detail || undefined })
       continue
     }
+
+    // All that \include says about a chapter that is not there.
+    const absent = /^No file (.+\.tex)\.$/.exec(line)
+    if (absent) { issues.push({ level: 'warning', message: `The file ${tidy(absent[1])} was not found.`, file: here() }); continue }
 
     const warning = /^(LaTeX|Package|Class|pdfTeX|LaTeX Font)( [\w.-]+)? [Ww]arning(?: \([^)]*\))?: (.*)$/.exec(line)
     if (warning) {

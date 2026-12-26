@@ -5,10 +5,10 @@ import { constants, cp, lstat, mkdir, open, readFile, readdir, rm, stat, utimes,
 import { basename, dirname, join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { parseBibLog, parseLog } from '../shared/log.ts'
-import type { CompileResult, FileEntry, Issue, PdfBox, ProjectConfig, Status } from '../shared/types.ts'
+import { isTextFile, type CompileResult, type FileEntry, type Issue, type PdfBox, type ProjectConfig, type Status } from '../shared/types.ts'
 import { folders, HttpError, inside, inTurn, listFiles, readConfig, replace, windows } from './files.ts'
 import { fastStart, stopTrials, tryPreamble } from './preamble.ts'
-import { biberIsSafe, confined, findProgram, sandboxWorks } from './sandbox.ts'
+import { biberIsSafe, confined, findProgram, limits, sandboxWorks } from './sandbox.ts'
 
 const run = promisify(execFile)
 const timeLimit = 5 * 60_000
@@ -83,6 +83,10 @@ async function stopRunning(root: string) {
 
 export const stopAll = () => Promise.all([stopTrials(), ...[...running.keys()].map(stopCompile)])
 
+const chapterFile = (shown: string) => join(dirname(shown), 'chapter')
+/** Whether the PDF in view shows only one chapter of the document. */
+export const pdfIsChapter = (root: string, main: string) => readFile(chapterFile(pdfPath(root, main)), 'utf8').then(Boolean, () => false)
+
 export const pdfVersion = (root: string, main: string) =>
   stat(pdfPath(root, main)).then(s => (s.size ? `${Math.round(s.mtimeMs)}-${s.size}` : null), () => null)
 
@@ -99,7 +103,7 @@ async function copyMade(from: string, to: string) {
 }
 
 /** Puts a new PDF and its SyncTeX data in view. */
-async function publish(from: string, shown: string, began: number): Promise<'new' | 'same' | 'none'> {
+async function publish(from: string, shown: string, began: number, chapter: string | null): Promise<'new' | 'same' | 'none'> {
   const made = await regular(from + '.pdf')
   if (!made) return 'none'
   const old = await regular(shown)
@@ -118,6 +122,7 @@ async function publish(from: string, shown: string, began: number): Promise<'new
   const synctex = shown.replace(/pdf$/, 'synctex.gz')
   if (await regular(from + '.synctex.gz')) await copyMade(from + '.synctex.gz', next + '.gz').then(() => replace(next + '.gz', synctex))
   else await rm(synctex, { force: true })
+  await writeFile(chapterFile(shown), chapter ?? '')
   await replace(next, shown)
   return 'new'
 }
@@ -141,7 +146,7 @@ async function readLog(path: string): Promise<string> {
 type BiberUse = 'yes' | 'local' | 'no'
 /**
  * latexmk hands file names chosen by the document to a shell. These replacements start its helpers
- * directly instead. Without a sandbox, Biber is also left out where it could run code from the
+ * directly instead, and names that mean something to a shell are not looked up. Without a sandbox, Biber is also left out where it could run code from the
  * document, or fetch an address and so send away what the document has read.
  */
 const helpers = (biber: BiberUse) => [
@@ -154,6 +159,7 @@ const helpers = (biber: BiberUse) => [
     return no_biber() if $text =~ /:\\/\\/|&#|<!DOCTYPE|<!ENTITY|\\0|encoding="(?!utf-8")/i;
     return direct(@_);
   }`,
+  'my $look_up = \\&kpsewhich; no warnings "redefine"; *kpsewhich = sub { my @safe = grep { !/[`"\$\\\\|&<>%^;\\n]/ } @_; return @safe ? $look_up->(@safe) : (); };',
   '$makeindex = "internal direct makeindex %O -o %D %S";',
   '$bibtex = "internal direct bibtex %O %B";',
   { yes: '$biber = "internal direct biber %O %S";', local: '$biber = "internal local_biber biber %O %S";', no: '$biber = "internal no_biber";' }[biber],
@@ -162,22 +168,42 @@ const helpers = (biber: BiberUse) => [
 /** There is no sandbox for Windows and macOS. */
 const sandboxAdvice = process.platform === 'linux' ? 'Install the bubblewrap package, or t' : 'T'
 
+/** Whether the main folder holds anything Windows would run. The first two bytes give a program away under any name. */
+async function hasPrograms(root: string) {
+  for (const item of await readdir(root, { withFileTypes: true })) {
+    if (item.isDirectory()) continue
+    if (/\.(exe|com|bat|cmd|vbs|vbe|js|jse|wsf|wsh|msc)$/i.test(item.name)) return true
+    if (isTextFile(item.name)) continue
+    const file = await open(join(root, item.name)).catch(() => null)
+    if (!file) continue
+    const start = Buffer.alloc(2)
+    try { await file.read(start, 0, 2, 0) } finally { await file.close() }
+    if (start.toString('latin1') === 'MZ') return true
+  }
+  return false
+}
+
 export interface CompileOptions { trusted: boolean; chapter?: string | null }
 
 export async function compile(root: string, config: ProjectConfig, options: CompileOptions): Promise<CompileResult> {
+  // First of all, so that a stop during the checks below counts.
+  const ticket = supersede(root)
   if (!config.mainFile) throw new HttpError(400, 'No main file found. Add a .tex file with \\documentclass, or pick one in Settings.')
   await inside(root, config.mainFile)
   if (/[`$"\\%~&;|<>\0-\x1f]/.test(config.mainFile)) throw new HttpError(400, 'The name of the main file has characters that TeX cannot handle. Rename it using letters, digits, spaces, dots, dashes or underscores.')
   if (!await findProgram('latexmk')) throw new HttpError(503, 'latexmk was not found. Install TeX Live to compile.')
   // Windows looks for programs in the current folder first, so a project could bring its own “pdflatex”.
-  if (windows && !options.trusted && (await readdir(root)).some(name => /\.(exe|com|bat|cmd|vbs|vbe|js|jse|wsf|wsh|msc)$/i.test(name))) {
+  if (windows && !options.trusted && await hasPrograms(root)) {
     throw new HttpError(400, 'This project has programs in its main folder, which Windows could start by mistake. Remove them, or trust this project in Settings.')
+  }
+  // TeX trusts a saved format completely, and would take one from the project over its own.
+  if (!options.trusted && !await sandboxWorks() && (await readdir(root)).some(name => /\.fmt$/i.test(name))) {
+    throw new HttpError(400, `This project has a TeX format of its own (a .fmt file), which needs the sandbox. ${sandboxAdvice}rust this project in Settings.`)
   }
   // Lua in a document can write to any file, at least in the LuaTeX of 2023.
   if (config.engine === 'lualatex' && !options.trusted && !await sandboxWorks()) {
     throw new HttpError(400, `LuaLaTeX lets a document change your files, so it needs the sandbox. ${sandboxAdvice}rust this project in Settings.`)
   }
-  const ticket = supersede(root)
   await stopRunning(root)
   return inTurn(`compile:${root}`, () => compileNow(root, config, options, () => latest.get(root) === ticket))
 }
@@ -204,23 +230,29 @@ async function compileNow(root: string, config: ProjectConfig, options: CompileO
   const canBeFast = config.engine === 'pdflatex' && !options.trusted && !chapter
   const fast = canBeFast ? await fastStart(root, config.mainFile, out).catch(() => null) : null
   if (!wanted()) return stopped()
-  const first = await runLatexmk(root, config, options.trusted, out, files, chapter, fast)
+  const first = await runLatexmk(root, config, options.trusted, out, files, chapter, fast, wanted)
   // Errors are always confirmed by a normal run, so a saved preamble can never cause one.
-  const result = fast && first.status !== 'ok' && first.status !== 'stopped' && wanted() ? await runLatexmk(root, config, options.trusted, out, files, chapter, null) : first
+  const result = fast && first.status !== 'ok' && first.status !== 'stopped' && wanted() ? await runLatexmk(root, config, options.trusted, out, files, chapter, null, wanted) : first
   if (canBeFast && !fast && result.status === 'ok' && result.passSeconds) tryPreamble(root, config.mainFile, jobName(config.mainFile), out, result.passSeconds)
   const { passSeconds: _, ...rest } = result
   return { ...rest, seconds: (Date.now() - began) / 1000 }
 }
 
-async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean, out: string, files: FileEntry[], chapter: string | null, fast: Awaited<ReturnType<typeof fastStart>>): Promise<CompileResult & { passSeconds: number }> {
+async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean, out: string, files: FileEntry[], chapter: string | null, fast: Awaited<ReturnType<typeof fastStart>>, wanted: () => boolean): Promise<CompileResult & { passSeconds: number }> {
   // latexmk only looks at files. When the way of compiling changes, it has to be told to start over.
   const mode = [config.engine, trusted, chapter ?? ''].join('|') + (fast ? '|fast' : '')
   const modeFile = join(out, 'mode')
   const before = await readFile(modeFile, 'utf8').catch(() => '')
-  const startOver = before && before !== mode && `${before}|fast` !== mode
   await writeFile(modeFile, mode)
 
   const tex = join(out, 'tex')
+  const base = join(tex, jobName(config.mainFile))
+  // Neither does it mind when a file is gone that the last run still read.
+  const present = new Set(files.map(f => f.path))
+  const read = [...(await readLog(base + '.fls')).matchAll(/^INPUT (?:\.\/)?(?!\/|\w:)(.+?)\r?$/gm)]
+  // Hidden files are not in the list.
+  const gone = !trusted && read.some(([, path]) => !present.has(path) && !/(^|\/)(\.|node_modules\/)/.test(path))
+  const startOver = gone || (before && before !== mode && `${before}|fast` !== mode)
   const biber: BiberUse = trusted || await sandboxWorks() ? 'yes' : await biberIsSafe() ? 'local' : 'no'
   const engine = { pdflatex: '-pdf', xelatex: '-pdfxe', lualatex: '-pdflua' }[config.engine]
   const helperFile = join(out, 'helpers.pl')
@@ -236,12 +268,24 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
   // A pass that is cut off leaves half-written files, and references need whole ones.
   const whole = join(out, 'whole')
   await rm(whole, { recursive: true, force: true })
-  const kept = await cp(tex, whole, { recursive: true, filter: from => !/\.(pdf|synctex\.gz)$/.test(from) }).then(() => true, () => false)
-  const base = join(tex, jobName(config.mainFile))
+  let size = 0
+  const kept = await cp(tex, whole, { recursive: true, filter: async from => {
+    if (/\.(pdf|synctex\.gz)$/.test(from)) return false
+    size += (await lstat(from)).size
+    // A document can make files that look enormous and take no space until they are copied.
+    if (size > 200_000_000 || !wanted()) throw new Error('Not worth copying')
+    return true
+  } }).then(() => true, () => false)
+  if (!kept) await rm(whole, { recursive: true, force: true })
   const shown = pdfPath(root, config.mainFile)
   const command = trusted
     ? { file: 'latexmk', args, env: { ...process.env, max_print_line: '10000' } }
     : await confined(['latexmk', ...args], { root, cache: join(out, 'texmf-var'), writable: [tex], readonly: [helperFile, ...(fast ? [fast.folder] : [])] }, fast?.env)
+  // A stop that came until here has found nothing to end. From here to `running.set` nothing waits.
+  if (!wanted()) {
+    await writeFile(modeFile, before)
+    return { status: 'stopped', issues: [], log: '', seconds: 0, passSeconds: 0, pdfVersion: await pdfVersion(root, config.mainFile) }
+  }
   const began = Date.now()
   const problems = (log: string) => parseLog(log, forTeX(root), files.filter(f => f.kind === 'file').map(f => f.path))
   const child = spawn(command.file, command.args, { cwd: root, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: command.env })
@@ -261,7 +305,7 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
       passTime.set(root, Date.now() - job.passBegan)
       cutShort.delete(root)
       publishing = publishing.then(async () => {
-        const made = await publish(base, shown, began)
+        const made = await publish(base, shown, began, chapter)
         // The next pass may have started on a new log already. An error from a saved preamble is confirmed first.
         const log = fast ? '' : await readLog(base + '.log')
         const errors = /^(Output written on|No pages of output)|Fatal error occurred, no output/m.test(log) ? problems(log).filter(i => i.level === 'error') : undefined
@@ -291,12 +335,13 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
     if (job.inPass) {
       await rm(tex, { recursive: true, force: true, maxRetries: 5 })
       if (kept) await replace(whole, tex)
+      await writeFile(modeFile, before)
     }
     return { status: 'stopped', issues: timedOut ? [{ level: 'error', message: 'Stopped after 5 minutes. Look for an endless loop in the document.' }] : [], log: output, seconds, passSeconds, pdfVersion: await pdfVersion(root, config.mainFile) }
   }
   const log = await readLog(base + '.log')
   // After a fatal error the PDF from an earlier run is still lying there.
-  const made = !/Fatal error occurred, no output/.test(log) && await publish(base, shown, began) !== 'none'
+  const made = !/Fatal error occurred, no output/.test(log) && await publish(base, shown, began, chapter) !== 'none'
   const issues = problems(log)
   // The bibliography log stays behind when a document stops having one.
   if (/\.bbl\b/.test(log)) issues.push(...parseBibLog(await readLog(base + '.blg')))
@@ -319,10 +364,16 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
   }
 }
 
+/** Asks SyncTeX. Its data comes from the document, so it is read in the sandbox and within limits. */
+async function askSyncTeX(root: string, main: string, args: string[]): Promise<string> {
+  const { file, args: all, env } = await confined([...await limits(), 'synctex', ...args], { root, cache: join(buildFolder(root, main), 'texmf-var'), writable: [], readonly: [dirname(pdfPath(root, main))] })
+  return run(file, all, { env, encoding: 'buffer', timeout: 10_000, killSignal: 'SIGKILL' }).then(r => decode(r.stdout), () => '')
+}
+
 export async function sourceToPdf(root: string, main: string, path: string, line: number): Promise<PdfBox | null> {
   await inside(root, path)
   for (const name of [`${forTeX(root)}/./${path}`, `${forTeX(root)}/${path}`, path]) {
-    const { stdout } = await run('synctex', ['view', '-i', `${line}:0:${name}`, '-o', pdfPath(root, main)]).catch(() => ({ stdout: '' }))
+    const stdout = await askSyncTeX(root, main, ['view', '-i', `${line}:0:${name}`, '-o', pdfPath(root, main)])
     const value = (k: string) => Number(new RegExp(`^${k}:(-?[\\d.]+)`, 'm').exec(stdout)?.[1])
     if (value('Page')) return { page: value('Page'), x: value('h'), y: value('v') - value('H'), width: value('W'), height: value('H') }
   }
@@ -335,8 +386,7 @@ function decode(bytes: Buffer): string {
 }
 
 export async function pdfToSource(root: string, main: string, page: number, x: number, y: number): Promise<{ path: string; line: number } | null> {
-  const { stdout: bytes } = await run('synctex', ['edit', '-o', `${page}:${x}:${y}:${pdfPath(root, main)}`], { encoding: 'buffer' }).catch(() => ({ stdout: Buffer.of() }))
-  const stdout = decode(bytes)
+  const stdout = await askSyncTeX(root, main, ['edit', '-o', `${page}:${x}:${y}:${pdfPath(root, main)}`])
   const input = /^Input:(.+?)\r?$/m.exec(stdout)?.[1]
   const line = Number(/^Line:(\d+)/m.exec(stdout)?.[1])
   if (!input || !line) return null

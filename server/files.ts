@@ -102,8 +102,7 @@ export async function listFiles(root: string): Promise<FileEntry[]> {
         found.push({ path, kind: 'folder' })
         await walk(full)
       } else if (item.isFile() || (item.isSymbolicLink() && await stat(full).then(s => s.isFile(), () => false))) {
-        const isPicture = /\.(pdf|png|jpe?g|gif|svg|webp)$/i.test(path)
-        found.push({ path, kind: 'file', ...(isPicture && { modified: (await stat(full).catch(() => null))?.mtimeMs }) })
+        found.push({ path, kind: 'file', ...(!isTextFile(path) && { modified: (await stat(full).catch(() => null))?.mtimeMs }) })
       }
     }
   }
@@ -112,7 +111,15 @@ export async function listFiles(root: string): Promise<FileEntry[]> {
 }
 
 /** What makes Claude Code behave differently in this folder, and can run programs. */
-export const claudeFiles = async (root: string) => (await readdir(root)).filter(name => /^(\.claude|\.mcp\.json|CLAUDE(\.local)?\.md)$/i.test(name))
+export async function claudeFiles(root: string, files: FileEntry[]): Promise<string[]> {
+  const found = (await readdir(root)).filter(name => /^(\.claude|\.mcp\.json|CLAUDE(\.local)?\.md)$/i.test(name))
+  found.push(...files.map(f => f.path).filter(path => /\/CLAUDE(\.local)?\.md$/i.test(path)))
+  // Git runs what these name, and Claude Code runs Git.
+  const config = await readFile(join(root, '.git', 'config'), 'utf8').catch(() => '')
+  if (/^\s*(\[.*\]\s*)?(fsmonitor|hooksPath|sshCommand|editor|pager|askpass|textconv|clean|smudge|process|command|helper|program|cmd|driver|path)\s*=(?!\s*(true|false)\s*$)/im.test(config)) found.push('.git/config')
+  if ((await readdir(join(root, '.git', 'hooks')).catch(() => [])).some(name => !name.endsWith('.sample'))) found.push('.git/hooks')
+  return found
+}
 
 /** Reads the project's text files, leaving out the content of those the browser has already. */
 export async function readSources(root: string, files: FileEntry[], known: Record<string, string> = {}) {

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSy
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../server/app.ts'
+import { claudeFiles, listFiles } from '../server/files.ts'
 import { clean, identify } from '../server/lookup.ts'
 
 const key = 'k'.repeat(43)
@@ -13,6 +14,18 @@ const openPaper = async (known = {}) => (await call('POST', '/api/projects/Paper
 
 beforeAll(async () => { expect((await call('POST', '/api/projects', { name: 'Paper', template: 'Article' })).statusCode).toBe(200) })
 afterAll(() => app.close())
+
+it('names the files of a project that Claude Code would follow', async () => {
+  const at = join(process.env.UNDERPINE_TEST_HOME!, 'claude')
+  mkdirSync(join(at, '.git/hooks'), { recursive: true })
+  mkdirSync(join(at, 'sub'))
+  for (const [name, text] of [['CLAUDE.md', ''], ['sub/CLAUDE.md', ''], ['.git/hooks/pre-commit.sample', ''], ['.git/config', '[core]\n\tbare = false\n\tfsmonitor = true\n']]) writeFileSync(join(at, name), text)
+  const named = async () => claudeFiles(at, await listFiles(at))
+  expect(await named()).toEqual(['CLAUDE.md', 'sub/CLAUDE.md'])
+  writeFileSync(join(at, '.git/config'), '[core]\n\tfsmonitor = ./run\n')
+  writeFileSync(join(at, '.git/hooks/pre-commit'), '')
+  expect(await named()).toEqual(['CLAUDE.md', 'sub/CLAUDE.md', '.git/config', '.git/hooks'])
+})
 
 describe('who may talk to the server', () => {
   it.each([[{ host: 'evil.example' }], [{ origin: 'https://evil.example' }], [{ origin: 'null' }], [{ origin: 'http://localhost:3000' }], [{ 'sec-fetch-site': 'cross-site' }], [{ host: 'localhost.evil.example' }]])('refuses %o', async headers => {

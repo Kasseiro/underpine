@@ -1,6 +1,6 @@
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex'
 
-/** `modified` is there for pictures, which are shown again when they change. */
+/** `modified` is there for pictures and other files that are not text, to notice when they change. */
 export interface FileEntry { path: string; kind: 'file' | 'folder'; modified?: number }
 export interface Source { content: string; version: string }
 
@@ -92,6 +92,8 @@ export interface OpenedProject {
   pdfVersion: string | null
   /** Whether documents in this project may start other programs while compiling. */
   trusted: boolean
+  /** Whether the last PDF shows one chapter of a longer document. */
+  chapterOnly: boolean
   /** The command that starts Claude Code here, and the settings and instructions for it that came with the project. */
   claude: { start: string; files: string[] }
 }

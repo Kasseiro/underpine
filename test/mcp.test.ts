@@ -84,7 +84,7 @@ it('adds a reference once, keeping line endings', async () => {
   const bib = join(dir, 'references.bib')
   writeFileSync(bib, readFileSync(bib, 'utf8').replace(/\n/g, '\r\n'))
   const added = await use('add_reference', { id: '10.1234/test' })
-  expect(added.text).toContain('Added to references.bib')
+  expect(added.text).toContain('File: references.bib')
   const text = readFileSync(bib, 'utf8')
   expect(text).toContain('On Testing')
   expect(text.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/)

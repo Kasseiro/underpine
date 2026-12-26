@@ -163,6 +163,7 @@ export class ProjectStore extends Observable {
   private analysis = new Analysis()
   private edits = 0
   private compiledEdits = 0
+  private compiledAt = 0
   private cache: { edits: number; library?: Library; outline?: Heading[]; packageSources?: string } = { edits: -1 }
 
   constructor(name: string) {
@@ -180,7 +181,7 @@ export class ProjectStore extends Observable {
     })
     const stopListening = listen(this.api.eventsUrl, data => {
       const event = JSON.parse(data) as ProjectEvent
-      if (event.type === 'changed') void this.refresh().then(outside => { if (outside && settings.value.autoCompile) this.compileSoon(800) })
+      if (event.type === 'changed') void this.follow(800)
       else if (event.type === 'show') void this.refresh().then(() => {
         // Moving the cursor away from someone who is typing would put their words in the wrong place.
         if (Date.now() - this.editedAt < 3000) return notices.show(`Claude wants to show you ${event.path}, line ${event.line}.`)
@@ -196,7 +197,7 @@ export class ProjectStore extends Observable {
         if (event.errors) this.result = { ...old, issues: [...event.errors, ...old.issues.filter(i => i.level !== 'error')] }
         this.changed()
       }
-    }, () => void this.refresh())
+    }, () => void this.follow(800))
     return () => {
       this.active = false
       stopListening()
@@ -213,7 +214,12 @@ export class ProjectStore extends Observable {
   content = (path: string) => this.sources.get(path)?.content
   private noteUnsaved() { if (this.dirtyPaths().length) unsaved.set(this.name, this); else unsaved.delete(this.name) }
 
-  /** Takes over what is on disk, except where there are unsaved edits. Says whether another program changed anything. */
+  /** Refreshes, and compiles if that brought anything new. */
+  private async follow(delay?: number) {
+    if (await this.refresh() && settings.value.autoCompile) this.compileSoon(delay)
+  }
+
+  /** Takes over what is on disk, except where there are unsaved edits. Says whether anything changed. */
   async refresh(): Promise<boolean> {
     let outside = false
     try {
@@ -225,6 +231,13 @@ export class ProjectStore extends Observable {
         p = await this.api.open(Object.fromEntries([...this.sources].map(([path, s]) => [path, s.version])))
       } while (before !== this.savesDone)
       if (p.config.mainFile !== this.config.mainFile) this.result = null
+      const listed = (files: FileEntry[]) => files.map(f => `${f.path}:${f.modified}`).join('\n')
+      const same = listed(p.files) === listed(this.files)
+      if (!same) this.edits++
+      // A trusted document may write files of its own, and compiling because of those would never end.
+      const own = this.trusted && (this.compiling || Date.now() - this.compiledAt < 2000)
+      outside = this.loaded && !same && !own
+      if (!this.loaded) this.chapterOnly = p.chapterOnly
       this.files = p.files
       this.config = p.config
       this.trusted = p.trusted
@@ -343,7 +356,7 @@ export class ProjectStore extends Observable {
       report(e)
       return false
     } finally {
-      await this.refresh()
+      await this.follow()
     }
   }
 
@@ -415,6 +428,7 @@ export class ProjectStore extends Observable {
       if (result.status !== 'stopped' || result.issues.length) this.result = result
     } catch (e) { report(e) }
     this.compiling = false
+    this.compiledAt = Date.now()
     this.changed()
     if (this.again) { this.again = false; if (this.active) void this.compile() }
   }

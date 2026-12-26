@@ -153,7 +153,7 @@ export function PdfView({ store }: { store: ProjectStore }) {
           <ChevronDown size={14} className={showProblems ? 'turned' : ''} />
         </button>
         <label className="check" title="Compile after every change. When this is off, press Ctrl+S or Compile."><input type="checkbox" checked={live} onChange={e => { settings.set({ autoCompile: e.target.checked }); if (e.target.checked) void store.compile() }} /> Live</label>
-        {store.hasChapters && <label className="check" title="Much faster in long documents. Other chapters are left out of the PDF until you turn this off."><input type="checkbox" checked={store.chapterOnly} onChange={e => store.setChapterOnly(e.target.checked)} /> This chapter only</label>}
+        {store.hasChapters && <label className="check" title="Much faster in long documents. Other chapters are left out of the PDF until you turn this off."><input type="checkbox" checked={store.chapterOnly} onChange={e => store.setChapterOnly(e.target.checked)} /> Chapter only</label>}
         <span className="space" />
         {pdfVersion && <>
           <button className="icon" aria-label="Show this place in the source" title="Show this place in the source (or double-click the PDF)" onClick={findSourceOfView}><LocateFixed size={16} /></button>

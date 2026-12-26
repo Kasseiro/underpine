@@ -62,6 +62,7 @@ input[type=checkbox] { accent-color: var(--primary); width: 16px; height: 16px; 
 .home { max-width: 960px; margin: 0 auto; padding: 32px 24px; }
 .home > header { display: flex; justify-content: space-between; margin-bottom: 32px; }
 .home h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; }
+.logo { flex: none; color: var(--mark); }
 .home h2 { font-size: 16px; margin-bottom: 12px; }
 .home .banner { border-radius: 8px; margin-bottom: 32px; }
 .home main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 48px; align-items: start; }
@@ -91,6 +92,9 @@ aside { display: flex; flex-direction: column; flex: none; min-height: 0; }
 .bar { display: flex; align-items: center; gap: 6px; flex: none; height: 44px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--border); }
 .preview .bar { flex-wrap: wrap; row-gap: 0; height: auto; min-height: 44px; padding: 6px 8px 6px 7px; }
 .path { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Room for “Chapter only” on one row. */
+.preview { container-type: inline-size; }
+@container (max-width: 640px) { .bar:has(.check + .check) { gap: 2px; } .bar .check + .check { margin-left: 8px; } .bar:has(.check + .check) .zoom { display: none; } .bar:has(.check + .check) .button { padding-inline: 8px; } }
 .count, .zoom { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .zoom { min-width: 44px; height: 30px; border-radius: 6px; }
 .zoom:hover { background: var(--raised); }
@@ -239,7 +243,7 @@ dialog.tour { position: fixed; inset: 0; width: auto; height: auto; max-width: n
 
 @media (max-width: 760px) {
   .home main { grid-template-columns: minmax(0, 1fr); gap: 32px; }
-  .create { order: -1; }
+  .home main:not(:has(.projects)) .create { order: -1; }
   .templates { grid-template-columns: minmax(0, 1fr) 84px; gap: 12px; }
   .workspace { height: auto; min-height: 100%; }
   .body { flex-direction: column; }

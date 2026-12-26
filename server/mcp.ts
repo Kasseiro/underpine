@@ -166,7 +166,7 @@ server.registerTool('add_reference', {
   for (let tries = 0; ; tries++) {
     const { sources, index, files, entries } = await library(name)
     const twin = findDuplicates([...entries, { ...found, key: '\0new', path: '' }]).find(d => d.some(e => e.key === '\0new'))?.find(e => e.key !== '\0new')
-    if (twin) return text(`This work is already there. Cite it as ${twin.key}.\n${quote(describe(twin))}`)
+    if (twin) return text(`This work is already there.\n${quote(`Cite it as ${twin.key}.\n${describe(twin)}`)}`)
     const entry = { ...found, key: suggestKey(found, new Set(entries.map(e => e.key))) }
     const path = files[0] ?? 'references.bib'
     if (!files.length) {
@@ -182,7 +182,7 @@ server.registerTool('add_reference', {
       if (e instanceof RequestError && e.status === 409 && tries < 3) continue
       throw e
     }
-    return text(`Added to ${path}. Cite it as ${entry.key}.\n${quote(formatEntry(entry))}${index.bibFiles.includes(path) ? '' : `\nThe document does not load ${path} yet. With biblatex, add \\addbibresource{${path}} to the preamble.`}`)
+    return text(`The reference was added.\n${quote(`File: ${path}\nCite it as ${entry.key}.\n${formatEntry(entry)}`)}${index.bibFiles.includes(path) ? '' : '\nThe document does not load this file yet. With biblatex, add \\addbibresource with its name to the preamble.'}`)
   }
 })
 

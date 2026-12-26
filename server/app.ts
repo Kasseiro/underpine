@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import type { Issue, OpenedProject, OpenView, ProjectConfig, ProjectEvent, Settings, Status } from '../shared/types.ts'
-import { compile, findTools, forget, passDone, pdfPath, pdfToSource, pdfVersion, sourceToPdf, stopAfterPass, stopAll, stopCompile } from './compile.ts'
+import { compile, findTools, forget, passDone, pdfIsChapter, pdfPath, pdfToSource, pdfVersion, sourceToPdf, stopAfterPass, stopAll, stopCompile } from './compile.ts'
 import { epsToPdf } from './eps.ts'
 import * as files from './files.ts'
 import { HttpError } from './files.ts'
@@ -73,8 +73,8 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
   app.post<P & { Body: { known: Record<string, string> } }>('/api/projects/:name/open', body({ known: { type: 'object', additionalProperties: string } }), async (r): Promise<OpenedProject> => {
     const at = await root(r)
     const list = await files.listFiles(at)
-    const [config, trusted, found, texts] = await Promise.all([files.readConfig(at), files.isTrusted(at), files.claudeFiles(at), files.readSources(at, list, r.body.known)])
-    return { files: list, ...texts, config, trusted, claude: { start: `cd ${quoted(at)}${files.windows ? '\n' : ' && '}claude`, files: found }, pdfVersion: config.mainFile ? await pdfVersion(at, config.mainFile) : null }
+    const [config, trusted, found, texts] = await Promise.all([files.readConfig(at), files.isTrusted(at), files.claudeFiles(at, list), files.readSources(at, list, r.body.known)])
+    return { files: list, ...texts, config, trusted, claude: { start: files.windows ? `Set-Location -LiteralPath ${quoted(at)}\nclaude` : `cd ${quoted(at)} && claude`, files: found }, chapterOnly: await pdfIsChapter(at, config.mainFile), pdfVersion: config.mainFile ? await pdfVersion(at, config.mainFile) : null }
   })
   app.put<P & { Body: { trusted: boolean } }>('/api/projects/:name/trust', body({ trusted: { type: 'boolean' } }), async r => {
     await files.setTrusted(await root(r), r.body.trusted)

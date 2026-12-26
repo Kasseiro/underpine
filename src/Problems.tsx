@@ -15,7 +15,7 @@ export function Problems({ store }: { store: ProjectStore }) {
   return (
     <div className="problems">
       <div className="problems-head">
-        <span className="note">Took {result.seconds.toFixed(1)} s</span>
+        <span className="note">{result.seconds > 0 && `Took ${result.seconds.toFixed(1)} s`}</span>
         <button className="link" onClick={() => setLog(!log)}>{log ? 'Show problems' : 'Show full log'}</button>
       </div>
       {log ? <pre className="log" tabIndex={0}>{result.log}</pre> : groups.map(([level, title]) => {
