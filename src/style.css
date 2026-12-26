@@ -168,6 +168,23 @@ dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
 .notice span { flex: 1; }
 .notice.error { color: var(--negative); }
 
+.home > header { align-items: center; gap: 4px; }
+dialog.tour { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; overflow: hidden; }
+.tour::backdrop { background: none; }
+.hole { position: fixed; border-radius: 8px; box-shadow: 0 0 0 1px var(--control), 0 0 0 200vmax #0006; }
+:root[data-theme=dark] .hole { box-shadow: 0 0 0 1px var(--muted), 0 0 0 200vmax #0009; }
+.card { position: fixed; display: grid; gap: 12px; width: min(360px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--float); overflow: auto; overflow-wrap: anywhere; }
+.gliding .hole, .gliding .card { transition: left .2s ease-out, top .2s ease-out, width .2s ease-out, height .2s ease-out; }
+.card > div { display: grid; gap: 8px; }
+.card > .bad:empty { display: none; }
+.card code { padding: 1px 4px; border-radius: 4px; background: var(--raised); font: 13px "Geist Mono Variable", monospace; }
+.card dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 12px 0 0; }
+.card dt { font-weight: 500; }
+.card dd { margin: 0; color: var(--muted); }
+.card .push { margin-left: -8px; }
+.setting .button { justify-self: start; }
+@media (min-width: 761px) { .setting .button { justify-self: end; } }
+
 @media (max-width: 760px) {
   .home main { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .create { order: -1; }

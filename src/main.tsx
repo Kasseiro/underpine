@@ -9,6 +9,7 @@ import { api } from './api.ts'
 import { Home } from './Home.tsx'
 import { notices, settings, useStore } from './store.ts'
 import './style.css'
+import { Tour, tour } from './Tour.tsx'
 import { Workspace } from './Workspace.tsx'
 
 const systemDark = matchMedia('(prefers-color-scheme: dark)')
@@ -17,6 +18,7 @@ const projectInUrl = () => { try { return decodeURIComponent(location.hash.repla
 function App({ status }: { status: Status }) {
   const { value: prefs } = useStore(settings)
   const { list } = useStore(notices)
+  const { step } = useStore(tour)
   const [name, setName] = useState(projectInUrl)
   const [system, setSystem] = useState(systemDark.matches)
   useEffect(() => {
@@ -43,6 +45,7 @@ function App({ status }: { status: Status }) {
   }, [dark, prefs])
   return <>
     {name ? <Workspace key={name} name={name} status={status} dark={dark} /> : <Home status={status} />}
+    {step && <Tour step={step} status={status} />}
     <div className="notices" ref={tray} popover="manual" aria-live="polite">{list.map(n => <div key={n.id} className={n.error ? 'notice error' : 'notice'}><span>{n.text}</span><button className="icon" aria-label="Dismiss" onClick={() => notices.close(n.id)}><X size={14} /></button></div>)}</div>
   </>
 }
