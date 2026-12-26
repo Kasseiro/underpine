@@ -329,9 +329,15 @@ export async function sourceToPdf(root: string, main: string, path: string, line
   return null
 }
 
+/** Windows programs may answer in the older character set of the system instead of UTF-8. */
+function decode(bytes: Buffer): string {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { return new TextDecoder('windows-1252').decode(bytes) }
+}
+
 export async function pdfToSource(root: string, main: string, page: number, x: number, y: number): Promise<{ path: string; line: number } | null> {
-  const { stdout } = await run('synctex', ['edit', '-o', `${page}:${x}:${y}:${pdfPath(root, main)}`]).catch(() => ({ stdout: '' }))
-  const input = /^Input:(.+)$/m.exec(stdout)?.[1]
+  const { stdout: bytes } = await run('synctex', ['edit', '-o', `${page}:${x}:${y}:${pdfPath(root, main)}`], { encoding: 'buffer' }).catch(() => ({ stdout: Buffer.of() }))
+  const stdout = decode(bytes)
+  const input = /^Input:(.+?)\r?$/m.exec(stdout)?.[1]
   const line = Number(/^Line:(\d+)/m.exec(stdout)?.[1])
   if (!input || !line) return null
   const path = forTeX(input).replace(forTeX(root) + '/', '').replace(/^(\.\/)+/, '')

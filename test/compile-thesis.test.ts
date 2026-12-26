@@ -37,12 +37,12 @@ it.skipIf(!hasTex)('keeps the references when a pass is cut off', { timeout: 60_
   const { app, call, compile, dir, at } = await project('Cut', 'Blank')
   const main = join(dir, 'main.tex')
   // The loops make the pass long enough to be cut off in the middle.
-  const text = (word: string) => `\\documentclass{article}\\begin{document}${word} \\section{A}\\label{a}See \\ref{a}.\\newcount\\n\\loop\\advance\\n1 \\setbox0\\hbox{abc}\\ifnum\\n<9000000\\repeat\\end{document}`
+  const text = (word: string) => `\\documentclass{article}\\begin{document}${word} \\section{A}\\label{a}See \\ref{a}.\\newcount\\n\\loop\\advance\\n1 \\setbox0\\hbox{abc}\\ifnum\\n<4000000\\repeat\\end{document}`
   writeFileSync(main, text('One'))
   expect((await compile()).status).toBe('ok')
   writeFileSync(main, text('Two'))
   const compiling = compile()
-  await new Promise(r => setTimeout(r, 800))
+  await new Promise(r => setTimeout(r, 500))
   await call('POST', `${at}/stop`, { when: 'now' })
   expect((await compiling).status).toBe('stopped')
   expect(readFileSync(join(buildFolder(dir, 'main.tex'), 'tex/main.aux'), 'utf8')).toContain('newlabel{a}')
