@@ -33,7 +33,7 @@ beforeAll(async () => {
 })
 afterAll(async () => { await client.close(); await app.close() })
 
-it('keeps the key in a file only the user can read', () => {
+it.skipIf(process.platform === 'win32')('keeps the key in a file only the user can read', () => {
   expect(statSync(join(process.env.UNDERPINE_CONFIG!, 'running.json')).mode & 0o777).toBe(0o600)
 })
 

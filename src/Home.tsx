@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import type { ProjectInfo, Status } from '../shared/types.ts'
 import { api } from './api.ts'
 import { ClaudeCode } from './ClaudeCode.tsx'
+import { ImportMarkdown } from './ImportMarkdown.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
 import { tour } from './Tour.tsx'
 
@@ -37,6 +38,7 @@ export function Home({ status }: { status: Status }) {
   const [template, setTemplate] = useState((status.templates.find(t => t.name === 'Article') ?? status.templates[0]).name)
   const [error, setError] = useState('')
   const [showSettings, setShowSettings] = useState(false)
+  const [importing, setImporting] = useState(false)
   useEffect(() => { document.title = 'Underpine'; api.projects().then(setProjects, e => setError(e.message)) }, [])
   useEffect(() => tour.arrive('home'), [])
 
@@ -51,6 +53,7 @@ export function Home({ status }: { status: Status }) {
             ? <ul className="projects">{projects.map(p => <li key={p.name}><a href={`#/${encodeURIComponent(p.name)}`}><span className="name">{p.name}</span><span className="note">{when(p.modified)}</span></a></li>)}</ul>
             : <p className="note">No projects yet. Create one to start writing.</p>)}
           <p className="note">Projects are folders in {status.projectsFolder}. To open existing work, copy its folder there.</p>
+          <button className="link" onClick={() => setImporting(true)}>Import a Markdown file</button>
         </section>
         <form className="create" onSubmit={async e => {
           e.preventDefault()
@@ -75,6 +78,7 @@ export function Home({ status }: { status: Status }) {
           <button className="button primary" disabled={!name.trim()}>Create project</button>
         </form>
       </main>
+      {importing && <ImportMarkdown ready={status.pandoc} onClose={() => setImporting(false)} onDone={openProject} />}
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
     </div>
   )

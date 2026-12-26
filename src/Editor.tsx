@@ -142,8 +142,8 @@ export function Editor({ store, dark, visual }: { store: ProjectStore; dark: boo
       keys.of(loadedKeys.current),
       mode.of(modeExtension()),
       keymap.of([
-        { key: 'Mod-Enter', run: () => { void store.compile(); return true } },
-        { key: 'Mod-s', run: () => { void store.compile(); return true } },
+        { key: 'Mod-Enter', run: () => { void store.compile(true); return true } },
+        { key: 'Mod-s', run: () => { void store.compile(true); return true } },
         { key: 'Mod-Alt-j', run: () => { void store.showInPdf(); return true } },
         { key: 'Mod-b', run: wrapIn('textbf') },
         { key: 'Mod-i', run: wrapIn('textit') },
@@ -247,7 +247,7 @@ export function Editor({ store, dark, visual }: { store: ProjectStore; dark: boo
 
   useEffect(() => {
     let live = true
-    void keymapFor(prefs.keymap, { save: () => void store.compile() }).then(extension => {
+    void keymapFor(prefs.keymap, { save: () => void store.compile(true) }).then(extension => {
       if (!live) return
       loadedKeys.current = extension
       if (shown.current) view.current?.dispatch({ effects: keys.reconfigure(extension) })

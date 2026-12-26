@@ -1,4 +1,4 @@
-import type { CompileResult, OpenedProject, OpenView, PdfBox, ProjectConfig, ProjectInfo, Settings, Status } from '../shared/types.ts'
+import type { CompileResult, ImportFile, OpenedProject, OpenView, PdfBox, ProjectConfig, ProjectInfo, Settings, Status } from '../shared/types.ts'
 import { keyHeader, keyWorks } from './key.ts'
 
 export class ApiError extends Error {
@@ -66,6 +66,7 @@ export const api = {
   lookup: (id: string) => request<{ bibtex: string }>('POST', '/api/lookup', { id }),
   projects: () => request<ProjectInfo[]>('GET', '/api/projects'),
   createProject: (name: string, template: string) => request<{ name: string }>('POST', '/api/projects', { name, template }),
+  importMarkdown: (name: string, files: ImportFile[]) => request<{ name: string }>('POST', '/api/import', { name, files }),
 }
 
 export function projectApi(name: string) {
