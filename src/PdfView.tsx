@@ -1,4 +1,4 @@
-import { ChevronDown, Download, Minus, Plus, Square } from 'lucide-react'
+import { ChevronDown, Download, LocateFixed, Minus, Plus, Square } from 'lucide-react'
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import 'pdfjs-dist/web/pdf_viewer.css'
@@ -9,7 +9,7 @@ import { report, useStore, type ProjectStore } from './store.ts'
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 type Viewer = import('pdfjs-dist/web/pdf_viewer.mjs').PDFViewer
 
-export function PdfView({ store, canCompile }: { store: ProjectStore; canCompile: boolean }) {
+export function PdfView({ store }: { store: ProjectStore }) {
   useStore(store)
   const container = useRef<HTMLDivElement>(null)
   const viewer = useRef<Viewer>(null)
@@ -17,6 +17,9 @@ export function PdfView({ store, canCompile }: { store: ProjectStore; canCompile
   const [page, setPage] = useState({ now: 1, of: 0 })
   const [scale, setScale] = useState(1)
   const [showProblems, setShowProblems] = useState(false)
+  const hadErrors = useRef(false)
+  /** Where to scroll once the pages exist; kept while a newer PDF replaces one still loading. */
+  const wanted = useRef<{ top: number; left: number; scale: string } | null>(null)
   const { result, pdfVersion, compiling } = store
   const count = (level: string) => result?.issues.filter(i => i.level === level).length ?? 0
   const errors = count('error')
@@ -48,29 +51,44 @@ export function PdfView({ store, canCompile }: { store: ProjectStore; canCompile
   // Loads each new PDF at the place where the reader was.
   useEffect(() => {
     const v = viewer.current
-    if (!ready || !v || !pdfVersion) return
+    if (!ready || !v) return
+    const box = container.current!
+    if (!pdfVersion) {
+      const old = v.pdfDocument
+      if (old) { v.setDocument(null as never); v.linkService.setDocument(null); void old.loadingTask.destroy() }
+      wanted.current = null
+      setPage({ now: 1, of: 0 })
+      return
+    }
     const task = pdfjs.getDocument({ url: `${store.api.pdfUrl}?v=${pdfVersion}` })
     let live = true
+    let used = false
     task.promise.then(async pdf => {
       if (!live) return
-      const box = container.current!
       const old = v.pdfDocument
-      const at = { top: box.scrollTop, left: box.scrollLeft, scale: old ? v.currentScaleValue : 'page-width' }
+      wanted.current ??= { top: box.scrollTop, left: box.scrollLeft, scale: old ? v.currentScaleValue : 'page-width' }
+      used = true
       v.setDocument(pdf)
       v.linkService.setDocument(pdf)
+      void old?.loadingTask.destroy()
       await v.firstPagePromise
       if (!live) return
-      v.currentScaleValue = at.scale
+      v.currentScaleValue = wanted.current.scale
       setPage({ now: 1, of: pdf.numPages })
       await v.pagesPromise
       if (!live) return
-      box.scrollTo(at.left, at.top)
-      void old?.loadingTask.destroy()
+      box.scrollTo(wanted.current.left, wanted.current.top)
+      wanted.current = null
     }).catch(e => { if (live) report(e) })
-    return () => { live = false; if (viewer.current?.pdfDocument?.loadingTask !== task) void task.destroy() }
+    return () => { live = false; if (!used) void task.destroy() }
   }, [ready, pdfVersion])
 
-  useEffect(() => { if (result && errors) setShowProblems(true) }, [result])
+  useEffect(() => {
+    if (!result) return
+    // Opens once when errors appear, and then stays the way the reader leaves it.
+    if (errors && !hadErrors.current) setShowProblems(true)
+    hadErrors.current = errors > 0
+  }, [result])
 
   useEffect(() => {
     const v = viewer.current
@@ -98,19 +116,31 @@ export function PdfView({ store, canCompile }: { store: ProjectStore; canCompile
     void store.showInSource(Number(div.dataset.pageNumber), (e.clientX - r.left - div.clientLeft) / view.viewport.scale, (e.clientY - r.top - div.clientTop) / view.viewport.scale)
   }
 
+  /** For the keyboard, where double-clicking is not possible. */
+  const findSourceOfView = () => {
+    const v = viewer.current
+    const view = v?.getPageView(v.currentPageNumber - 1)
+    if (!view) return
+    const c = container.current!
+    const middle = c.scrollTop + c.clientHeight / 3 - view.div.offsetTop
+    void store.showInSource(view.id, view.viewport.width / view.viewport.scale / 2, Math.max(0, middle / view.viewport.scale))
+  }
+
   const summary = [errors && `${errors} ${errors === 1 ? 'error' : 'errors'}`, warnings && `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`].filter(Boolean).join(', ') || (result ? 'No problems' : 'Log')
   return (
     <section className="pane preview" aria-label="PDF preview">
       <div className="bar">
         {compiling
           ? <button className="button" onClick={() => void store.stop()}><Square size={14} /> Stop</button>
-          : <button className="button primary" disabled={!canCompile} title="Compile (Ctrl+Enter)" onClick={() => void store.compile()}>Compile</button>}
+          : <button className="button primary" disabled={!store.ready} title="Compile (Ctrl+Enter)" onClick={() => void store.compile()}>Compile</button>}
         <button className="button quiet" aria-expanded={showProblems} onClick={() => setShowProblems(!showProblems)}>
           <span role="status" className={errors && !compiling ? 'bad' : ''}>{compiling ? 'Compiling…' : summary}</span>
           <ChevronDown size={14} className={showProblems ? 'turned' : ''} />
         </button>
+        {store.hasChapters && <label className="check" title="Much faster in long documents. Other chapters are left out of the PDF until you turn this off."><input type="checkbox" checked={store.chapterOnly} onChange={e => store.setChapterOnly(e.target.checked)} /> This chapter only</label>}
         <span className="space" />
         {pdfVersion && <>
+          <button className="icon" aria-label="Show this place in the source" title="Show this place in the source (or double-click the PDF)" onClick={findSourceOfView}><LocateFixed size={16} /></button>
           <span className="count">{page.now} / {page.of}</span>
           <button className="icon" aria-label="Zoom out" title="Zoom out" onClick={() => viewer.current?.decreaseScale()}><Minus size={16} /></button>
           <button className="zoom" title="Fit to width" onClick={() => { viewer.current!.currentScaleValue = 'page-width' }}>{Math.round(scale * 100)}%</button>

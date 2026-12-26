@@ -15,7 +15,7 @@ You need [Node.js](https://nodejs.org) 22.18 or newer, and
 
 ```sh
 sudo apt install texlive-latex-extra texlive-science texlive-publishers \
-  texlive-bibtex-extra texlive-xetex texlive-luatex latexmk biber
+  texlive-bibtex-extra texlive-xetex texlive-luatex latexmk biber bubblewrap
 ```
 
 Then:
@@ -27,7 +27,9 @@ npm install
 npm start
 ```
 
-Open <http://localhost:4747>. Projects are kept in `~/Underpine`. To open
+Open the link it prints. The link holds a private key that signs your browser in;
+after the first time, <http://localhost:4747> is enough. Projects are kept in
+`~/Underpine`. To open
 existing work, copy its folder there.
 
 ## What it does
@@ -58,15 +60,28 @@ existing work, copy its folder there.
 - Light and dark themes, editor colours, fonts, Vim and Emacs keys, snippets
 - Your own document templates: put a folder in `~/.config/underpine/templates`
 
+## Speed
+
+- The PDF appears after the first pass, while later passes settle the references
+- In a document split with `\include`, you can compile only the chapter you are
+  working on
+- With pdfLaTeX, the preamble is saved in compiled form and reused. This happens
+  only after a trial in the background has shown that the PDF comes out the same
+
 ## Privacy and safety
 
-Underpine only listens on your own computer and refuses requests from other
-websites. It uses the internet for one thing: looking up a reference you ask
-for, at doi.org, arxiv.org or openlibrary.org.
+Underpine only listens on your own computer, asks for the private key, and
+refuses requests from other websites. It uses the internet for one thing:
+looking up a reference you ask for, at doi.org, arxiv.org or openlibrary.org.
 
-Documents cannot start other programs while compiling. Some packages, such as
-`minted`, need that; you can allow it per project in Settings. Only do so for
-projects you trust.
+A document from someone else can contain code. On Linux with
+[bubblewrap](https://github.com/containers/bubblewrap), documents compile in a
+sandbox with no network, no view of your home folder, and no way to change your
+files. Without bubblewrap, only TeX's own, weaker limits apply.
+
+Some packages, such as `minted`, need to run other programs. You can allow that
+for one project in Settings, which also turns the sandbox off for it. Only do so
+if you trust every file in the project.
 
 Deleted files go to `.underpine/trash` inside the project.
 

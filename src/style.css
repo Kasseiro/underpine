@@ -116,7 +116,7 @@ aside { display: flex; flex-direction: column; flex: none; min-height: 0; }
 .actions { display: flex; gap: 16px; padding: 8px 12px; }
 .form { display: grid; gap: 8px; padding: 0 4px 8px 12px; flex: none; }
 .between { display: flex; justify-content: space-between; align-items: center; }
-.check { display: flex; gap: 8px; align-items: center; }
+.check { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
 .group h3 { padding: 8px 12px 4px; font-size: 13px; overflow-wrap: anywhere; }
 .hit { display: flex; gap: 8px; align-items: baseline; width: 100%; padding: 3px 12px; text-align: left; border-radius: 6px; font-size: 13px; }
 .hit .note { min-width: 24px; text-align: right; }
@@ -162,7 +162,8 @@ dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
 .setting small { display: block; color: var(--muted); font-size: 12px; }
 .snippet { display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; align-items: start; }
 
-.notices { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; max-width: min(400px, calc(100vw - 32px)); z-index: 20; }
+.notices { position: fixed; inset: auto 16px 16px auto; border: 0; padding: 0; background: none; color: inherit; overflow: visible; }
+.notices:popover-open { display: grid; gap: 8px; max-width: min(400px, calc(100vw - 32px)); }
 .notice { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--float); overflow-wrap: anywhere; }
 .notice span { flex: 1; }
 .notice.error { color: var(--negative); }

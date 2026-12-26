@@ -1,4 +1,5 @@
-import { snippetCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
+import { closeCompletion, selectedCompletion, snippet, snippetCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
+import type { EditorView } from '@codemirror/view'
 import { plain, shortAuthors, yearOf } from '../shared/bibtex.ts'
 import { isImageFile } from '../shared/types.ts'
 import { settings, type ProjectStore } from './store.ts'
@@ -68,14 +69,30 @@ export function latexCompletions(project: () => ProjectStore) {
       if (command === 'bibliography') return paths(files.filter(f => /\.bib$/i.test(f)).map(f => f.replace(/\.bib$/i, '')))
     }
 
-    const command = /\\[a-zA-Z]*$/.exec(before)
-    if (command) return { from: context.pos - command[0].length, options: commandOptions, validFor: /^\\[a-zA-Z]*$/ }
-
-    const word = /(?:^|\s)([a-zA-Z][\w-]*)$/.exec(before)
-    if (word) {
-      const options = settings.value.snippets.filter(s => s.trigger && s.trigger.startsWith(word[1])).map(s => snippetCompletion(s.body, { label: s.trigger, type: 'snippet', detail: 'snippet' }))
-      if (options.length) return { from: context.pos - word[1].length, options }
-    }
+    // An even number of backslashes before it means this one starts a command; \\ is a line break.
+    const command = /(?<!\\)(?:\\\\)*(\\[a-zA-Z]*)$/.exec(before)?.[1]
+    if (command && (command.length > 1 || context.explicit)) return { from: context.pos - command.length, options: commandOptions, validFor: /^\\[a-zA-Z]*$/ }
     return null
   }
+}
+
+/** Expands a snippet shortcut that stands on its own before the cursor. */
+export function expandSnippet(view: EditorView): boolean {
+  const { from, to, empty } = view.state.selection.main
+  if (!empty) return false
+  const line = view.state.doc.lineAt(from)
+  const word = /(?:^|\s)([a-zA-Z][\w-]*)$/.exec(line.text.slice(0, from - line.from))?.[1]
+  const found = word && settings.value.snippets.find(s => s.trigger === word && s.body)
+  if (!found) return false
+  closeCompletion(view)
+  snippet(found.body)(view, null, from - word.length, to)
+  return true
+}
+
+/** Lets Enter start a new line when the suggestion is just what has been typed already. */
+export function enterAfterFullWord(view: EditorView): boolean {
+  const chosen = selectedCompletion(view.state)
+  const { from } = view.state.selection.main
+  if (chosen && !chosen.apply && view.state.sliceDoc(Math.max(0, from - chosen.label.length), from) === chosen.label) closeCompletion(view)
+  return false
 }

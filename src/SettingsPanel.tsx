@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Engine, Settings } from '../shared/types.ts'
 import { Dialog } from './Dialog.tsx'
-import { notices, settings, useStore, type ProjectStore } from './store.ts'
+import { Observable, settings, useStore, type ProjectStore } from './store.ts'
 
 const fonts: [string, string][] = [['JetBrains Mono Variable', 'JetBrains Mono'], ['Geist Mono Variable', 'Geist Mono'], ['monospace', 'System monospace'], ['Geist Variable', 'Geist (proportional)']]
 
@@ -12,7 +12,10 @@ function Toggle({ label, note, value, onChange }: { label: string; note?: string
   return <label className="setting"><span>{label}{note && <small>{note}</small>}</span><input type="checkbox" role="switch" checked={value} onChange={e => onChange(e.target.checked)} /></label>
 }
 
+const none = new Observable()
+
 export function SettingsPanel({ store, onClose }: { store?: ProjectStore; onClose: () => void }) {
+  useStore<Observable>(store ?? none)
   const { value: s } = useStore(settings)
   const [trigger, setTrigger] = useState('')
   const set = (change: Partial<Settings>) => settings.set(change)
@@ -26,8 +29,7 @@ export function SettingsPanel({ store, onClose }: { store?: ProjectStore; onClos
           <h3>This project</h3>
           <Choice<Engine> label="Compiler" value={store.config.engine} options={[['pdflatex', 'pdfLaTeX'], ['xelatex', 'XeLaTeX'], ['lualatex', 'LuaLaTeX']]} onChange={engine => void store.setConfig({ engine })} />
           <Choice label="Main file" value={store.config.mainFile} options={[...new Set([store.config.mainFile, ...store.files.filter(f => /\.(tex|ltx)$/i.test(f.path)).map(f => f.path)])].map(p => [p, p || 'None'])} onChange={mainFile => void store.setConfig({ mainFile })} />
-          <Toggle label="Let this project run programs" note="Needed by packages such as minted, and by a project's own latexmkrc. Turn it on only if you trust every file in the project." value={s.trusted.includes(store.name)}
-            onChange={on => set({ trusted: on ? [...s.trusted, store.name] : s.trusted.filter(n => n !== store.name) })} />
+          <Toggle label="Let this project run programs" note="Needed by packages such as minted, and by a project's own latexmkrc. The project can then do anything you can on this computer, so turn it on only if you trust every file in it." value={store.trusted} onChange={on => void store.setTrusted(on)} />
         </section>}
         <section>
           <h3>Appearance</h3>
@@ -59,12 +61,12 @@ export function SettingsPanel({ store, onClose }: { store?: ProjectStore; onClos
           ))}
           <form className="inline" onSubmit={e => {
             e.preventDefault()
-            if (s.snippets.some(x => x.trigger === trigger)) return notices.show(`There is already a snippet called ${trigger}.`, true)
             set({ snippets: [...s.snippets, { trigger, body: '' }] }); setTrigger('')
           }}>
             <input aria-label="Shortcut for a new snippet" placeholder="New shortcut" value={trigger} spellCheck={false} onChange={e => setTrigger(e.target.value)} />
-            <button className="button" disabled={!/^[a-zA-Z][\w-]*$/.test(trigger)}>Add snippet</button>
+            <button className="button" disabled={!/^[a-zA-Z][\w-]*$/.test(trigger) || s.snippets.some(x => x.trigger === trigger)}>Add snippet</button>
           </form>
+          {s.snippets.some(x => x.trigger === trigger) && <p role="alert" className="bad">There is already a snippet called {trigger}.</p>}
         </section>
       </div>
     </Dialog>

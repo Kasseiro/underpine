@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { countWords, indexSources, outline } from '../shared/latex.ts'
-import { parseLog } from '../shared/log.ts'
+import { chapterOf, countWords, indexSources, outline } from '../shared/latex.ts'
+import { parseBibLog, parseLog } from '../shared/log.ts'
 
 it('finds citations and labels with their lines', () => {
   const i = indexSources([['a.tex', '\\section{A}\\label{s:a}\n% \\cite{no}\n50\\% \\autocite[see][p.~3]{x, y}\n\\citestyle{foo}\\nocite{*}\n\\newcommand{\\q}[1]{\\cite{#1}}']])
@@ -35,5 +35,30 @@ Package hyperref Warning: Token not allowed
     { level: 'warning', message: "Citation 'zz' on page 1 undefined.", file: 'ch/one.tex', line: 9 },
     { level: 'layout', message: 'Overfull \\hbox (12.0pt too wide)', file: 'ch/one.tex', line: 12 },
     { level: 'warning', message: 'Token not allowed removing it.', file: 'main.tex', line: 30 },
+  ])
+})
+
+it('understands less common citation commands and ignores verbatim text', () => {
+  const text = '\\parencites[1]{a}[2]{b}{c} \\cites(x)(y){d}{e}\\Citet{f}\\Cite{g}\\cite[see {[p. 3]}]{h}\n\\verb|\\cite{no}|\\begin{verbatim}\\cite{no}\n\\end{verbatim}\\begin{comment}\\cite{no}\\end{comment}\\cite{i}\\addbibresource{r.bib}\\bibliography{s,t}'
+  const i = indexSources([['a.tex', text]])
+  expect(i.citations.map(c => c.name).join('')).toBe('abcdefghi')
+  expect(i.citations.at(-1)!.line).toBe(3)
+  expect(i.bibFiles).toEqual(['r.bib', 's.bib', 't.bib'])
+})
+it('reads awkward headings', () => {
+  const s = new Map([['m.tex', '\\section[a [b] c]{Long}\\newcommand{\\x}[1]{\\section{#1}}\\section{The $\\alpha$ case}']])
+  expect(outline(s, 'm.tex').map(h => h.title)).toEqual(['Long', 'The alpha case'])
+})
+it('finds the chapter a file belongs to', () => {
+  const s = new Map([['m.tex', '\\include{ch/a}\\include{ch/b}'], ['ch/a.tex', ''], ['ch/b.tex', '\\input{fig/x}'], ['fig/x.tex', '\\input{m}']])
+  expect([chapterOf(s, 'm.tex', 'fig/x.tex'), chapterOf(s, 'm.tex', 'ch/a.tex'), chapterOf(s, 'm.tex', 'm.tex')]).toEqual(['ch/b', 'ch/a', null])
+})
+it('names the right command and file in awkward cases', () => {
+  const log = '(./main.tex (./my chapter.tex\nLaTeX Warning: Hey on input line 2.\n\n)\n./main.tex:5: Undefined control sequence.\n\\my ->Hello \\oops \n                  \nl.5 \\my\n\n./ch (1).tex:3: Missing $ inserted.\nl.3 x\n)'
+  expect(parseLog(log, '', ['main.tex', 'my chapter.tex', 'ch (1).tex'])).toMatchObject([
+    { message: 'Hey.', file: 'my chapter.tex', line: 2 }, { message: 'Undefined command \\oops', file: 'main.tex', line: 5 }, { message: 'Missing $ inserted.', file: 'ch (1).tex', line: 3 },
+  ])
+  expect(parseBibLog("Repeated entry---line 5 of file refs.bib\nERROR - BibTeX subsystem: /tmp/b/r.bib_1.utf8, line 3, syntax error: found x")).toEqual([
+    { level: 'error', message: 'Repeated entry.', file: 'refs.bib', line: 5 }, { level: 'error', message: 'Bibliography, line 3: syntax error: found x' },
   ])
 })

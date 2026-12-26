@@ -83,21 +83,24 @@ export async function listFiles(root: string): Promise<FileEntry[]> {
       if (item.isDirectory()) {
         found.push({ path, kind: 'folder' })
         await walk(full)
-      } else if (item.isFile()) found.push({ path, kind: 'file' })
+      } else if (item.isFile() || (item.isSymbolicLink() && await stat(full).then(s => s.isFile(), () => false))) found.push({ path, kind: 'file' })
     }
   }
   await walk(root)
   return found.sort((a, b) => a.path.localeCompare(b.path))
 }
 
-export async function readSources(root: string, files: FileEntry[]): Promise<Record<string, Source>> {
+/** Reads the project's text files, leaving out the content of those the browser has already. */
+export async function readSources(root: string, files: FileEntry[], known: Record<string, string> = {}) {
   const sources: Record<string, Source> = {}
+  const unchanged: string[] = []
   await Promise.all(files.map(async f => {
     if (f.kind !== 'file' || !isTextFile(f.path)) return
     const source = await readSource(root, f.path).catch(() => null)
-    if (source) sources[f.path] = source
+    if (source && Object.hasOwn(known, f.path) && known[f.path] === source.version) unchanged.push(f.path)
+    else if (source) sources[f.path] = source
   }))
-  return sources
+  return { sources, unchanged }
 }
 
 export async function readSource(root: string, path: string): Promise<Source> {
@@ -111,45 +114,66 @@ export async function readSource(root: string, path: string): Promise<Source> {
   return { content, version: versionOf(bytes) }
 }
 
+const queues = new Map<string, Promise<unknown>>()
+/** Runs work with the same key one after another, so a check and the write after it belong together. */
+export function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const next = (queues.get(key) ?? Promise.resolve()).then(work, work)
+  const settled = next.catch(() => {})
+  queues.set(key, settled)
+  void settled.then(() => { if (queues.get(key) === settled) queues.delete(key) })
+  return next
+}
+
 export async function saveSource(root: string, path: string, content: string, base: string): Promise<string> {
-  const full = await inside(root, path)
-  const now = await readFile(full).catch(e => { if (missing(e)) return null; throw e })
-  if (!now) throw new HttpError(409, `“${path}” was deleted or moved.`)
-  const version = versionOf(content)
-  if (versionOf(now) !== base && versionOf(now) !== version) throw new HttpError(409, `“${path}” was changed by another program.`)
-  if (versionOf(now) !== version) await writeAtomically(await realpath(full), content)
-  return version
-}
-
-export async function createFile(root: string, path: string, content: string | Buffer) {
-  const full = await inside(root, path)
-  await mkdir(dirname(full), { recursive: true })
-  await writeFile(full, content, { flag: 'wx' }).catch(e => {
-    throw e.code === 'EEXIST' ? new HttpError(409, `“${path}” already exists.`) : e
+  return inTurn(root, async () => {
+    const full = await inside(root, path)
+    const now = await readFile(full).catch(e => { if (missing(e)) return null; throw e })
+    if (!now) throw new HttpError(409, `“${path}” was deleted or moved.`)
+    const version = versionOf(content)
+    const current = versionOf(now)
+    if (current !== base && current !== version) throw new HttpError(409, `“${path}” was changed by another program.`)
+    if (current !== version) await writeAtomically(await realpath(full), content)
+    return version
   })
 }
 
-export async function createFolder(root: string, path: string) {
-  await mkdir(await inside(root, path)).catch(e => {
-    throw e.code === 'EEXIST' ? new HttpError(409, `“${path}” already exists.`) : e
+export function createFile(root: string, path: string, content: string | Buffer) {
+  return inTurn(root, async () => {
+    const full = await inside(root, path)
+    await mkdir(dirname(full), { recursive: true })
+    await writeFile(full, content, { flag: 'wx' }).catch(e => {
+      throw e.code === 'EEXIST' ? new HttpError(409, `“${path}” already exists.`) : e
+    })
   })
 }
 
-export async function move(root: string, from: string, to: string) {
-  const source = await inside(root, from)
-  const target = await inside(root, to)
-  if (target.startsWith(source + sep)) throw new HttpError(400, 'A folder cannot be moved into itself.')
-  if (await lstat(target).then(() => true, () => false)) throw new HttpError(409, `“${to}” already exists.`)
-  await mkdir(dirname(target), { recursive: true })
-  await rename(source, target)
+export function createFolder(root: string, path: string) {
+  return inTurn(root, async () => {
+    await mkdir(await inside(root, path)).catch(e => {
+      throw e.code === 'EEXIST' ? new HttpError(409, `“${path}” already exists.`) : e
+    })
+  })
+}
+
+export function move(root: string, from: string, to: string) {
+  return inTurn(root, async () => {
+    const source = await inside(root, from)
+    const target = await inside(root, to)
+    if (target.startsWith(source + sep)) throw new HttpError(400, 'A folder cannot be moved into itself.')
+    if (await lstat(target).then(() => true, () => false)) throw new HttpError(409, `“${to}” already exists.`)
+    await mkdir(dirname(target), { recursive: true })
+    await rename(source, target)
+  })
 }
 
 /** Deleting only moves things to the project's own trash folder. */
-export async function trash(root: string, path: string) {
-  const source = await inside(root, path)
-  const bin = join(root, '.underpine', 'trash', new Date().toISOString().replace(/[:.]/g, '-'))
-  await mkdir(join(bin, dirname(path)), { recursive: true })
-  await rename(source, join(bin, path)).catch(e => { throw missing(e) ? new HttpError(404, `“${path}” does not exist.`) : e })
+export function trash(root: string, path: string) {
+  return inTurn(root, async () => {
+    const source = await inside(root, path)
+    const bin = join(await privateFolder(root, 'trash'), new Date().toISOString().replace(/[:.]/g, '-'))
+    await mkdir(join(bin, dirname(path)), { recursive: true })
+    await rename(source, join(bin, path)).catch(e => { throw missing(e) ? new HttpError(404, `“${path}” does not exist.`) : e })
+  })
 }
 
 export async function listProjects(): Promise<ProjectInfo[]> {
@@ -190,8 +214,23 @@ export async function createProject(name: string, template: string) {
   }
 }
 
+/** Underpine's own folder in a project. A link there could make us write somewhere else. */
+async function privateFolder(root: string, ...parts: string[]): Promise<string> {
+  let folder = root
+  for (const part of ['.underpine', ...parts]) {
+    folder = join(folder, part)
+    await mkdir(folder).catch(e => { if (e.code !== 'EEXIST') throw e })
+    if (!(await lstat(folder)).isDirectory()) throw new HttpError(400, `${relative(root, folder)} in this project is not an ordinary folder.`)
+  }
+  return folder
+}
+
 export async function readConfig(root: string): Promise<ProjectConfig> {
-  const saved = await readFile(join(root, '.underpine', 'project.json'), 'utf8').then(JSON.parse, () => ({}))
+  const file = join(root, '.underpine', 'project.json')
+  const real = await realpath(file).catch(() => '')
+  const small = real === file && await stat(file).then(s => s.isFile() && s.size < 100_000)
+  // A damaged file, for example after a Git conflict, only means going back to the defaults.
+  const saved = small ? await readFile(file, 'utf8').then(JSON.parse).catch(() => null) : null
   const engine = ['pdflatex', 'xelatex', 'lualatex'].includes(saved?.engine) ? saved.engine : 'pdflatex'
   const files = (await listFiles(root)).filter(f => /\.(tex|ltx)$/i.test(f.path)).map(f => f.path)
   let mainFile: string = files.includes(saved?.mainFile) ? saved.mainFile : ''
@@ -205,11 +244,12 @@ export async function readConfig(root: string): Promise<ProjectConfig> {
   return { mainFile, engine }
 }
 
-export async function writeConfig(root: string, config: ProjectConfig) {
-  if (!['pdflatex', 'xelatex', 'lualatex'].includes(config.engine)) throw new HttpError(400, 'Unknown compiler.')
-  if (config.mainFile) await inside(root, config.mainFile)
-  await mkdir(join(root, '.underpine'), { recursive: true })
-  await writeAtomically(join(root, '.underpine', 'project.json'), JSON.stringify({ mainFile: config.mainFile, engine: config.engine }, null, 2) + '\n')
+export function writeConfig(root: string, config: ProjectConfig) {
+  return inTurn(root, async () => {
+    if (!['pdflatex', 'xelatex', 'lualatex'].includes(config.engine)) throw new HttpError(400, 'Unknown compiler.')
+    if (config.mainFile) await inside(root, config.mainFile)
+    await writeAtomically(join(await privateFolder(root), 'project.json'), JSON.stringify({ mainFile: config.mainFile, engine: config.engine }, null, 2) + '\n')
+  })
 }
 
 const settingsFile = () => join(folders.config, 'settings.json')
@@ -223,7 +263,28 @@ export async function readSettings(): Promise<Settings> {
   }
 }
 
-export async function writeSettings(settings: Settings) {
-  await mkdir(folders.config, { recursive: true })
-  await writeAtomically(settingsFile(), JSON.stringify(settings, null, 2) + '\n')
+export function changeSettings(change: Partial<Settings>): Promise<Settings> {
+  return inTurn(settingsFile(), async () => {
+    const now = await readSettings()
+    const allowed = Object.fromEntries(Object.entries(change).filter(([k]) => Object.hasOwn(defaultSettings, k)))
+    const next = { ...now, ...allowed }
+    await mkdir(folders.config, { recursive: true })
+    await writeAtomically(settingsFile(), JSON.stringify(next, null, 2) + '\n')
+    return next
+  })
+}
+
+// Trust belongs to one particular folder. Another folder put in its place later does not inherit it.
+const trustFile = () => join(folders.config, 'trusted.json')
+const readTrust = (): Promise<Record<string, string>> => readFile(trustFile(), 'utf8').then(JSON.parse).catch(e => { if (missing(e)) return {}; throw e })
+const identity = (root: string) => stat(root).then(s => `${s.dev}:${s.ino}:${Math.round(s.birthtimeMs)}`)
+
+export const isTrusted = async (root: string) => (await readTrust())[root] === await identity(root)
+
+export function setTrusted(root: string, trusted: boolean) {
+  return inTurn(trustFile(), async () => {
+    const { [root]: _, ...rest } = await readTrust()
+    await mkdir(folders.config, { recursive: true })
+    await writeAtomically(trustFile(), JSON.stringify(trusted ? { ...rest, [root]: await identity(root) } : rest, null, 2) + '\n')
+  })
 }

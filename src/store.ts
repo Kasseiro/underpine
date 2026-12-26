@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from 'react'
 import { findDuplicates, parseBib, type BibEntry } from '../shared/bibtex.ts'
-import { indexSources, outline, type Heading, type ProjectIndex } from '../shared/latex.ts'
-import type { CompileResult, FileEntry, PdfBox, ProjectConfig, Settings } from '../shared/types.ts'
+import { chapterOf, includes, indexSources, outline, type Heading, type ProjectIndex } from '../shared/latex.ts'
+import type { CompileResult, FileEntry, PdfBox, ProjectConfig, ProjectEvent, Settings, Source } from '../shared/types.ts'
 import { api, ApiError, projectApi } from './api.ts'
 
 /** Minimal observable: components re-render when `changed` is called. */
-class Observable {
+export class Observable {
   private listeners = new Set<() => void>()
   private revision = 0
   subscribe = (f: () => void) => { this.listeners.add(f); return () => { this.listeners.delete(f) } }
@@ -25,7 +25,7 @@ class Notices extends Observable {
     const id = this.next++
     this.list = [...this.list, { id, text, error }]
     this.changed()
-    setTimeout(() => this.close(id), error ? 10_000 : 5000)
+    setTimeout(() => this.close(id), error ? 10_000 : 6000)
   }
   close(id: number) { this.list = this.list.filter(n => n.id !== id); this.changed() }
 }
@@ -34,22 +34,32 @@ export const report = (e: unknown) => notices.show(e instanceof Error ? e.messag
 
 class SettingsStore extends Observable {
   value!: Settings
+  private pending: Partial<Settings> = {}
   private timer?: ReturnType<typeof setTimeout>
   async load() { this.value = await api.settings(); this.changed() }
+  /** Only the changed settings are sent, so two open tabs do not undo each other. */
   set(change: Partial<Settings>) {
     this.value = { ...this.value, ...change }
+    this.pending = { ...this.pending, ...change }
     this.changed()
     clearTimeout(this.timer)
-    this.timer = setTimeout(() => void this.flush(), 300)
-  }
-  async flush() {
-    clearTimeout(this.timer)
-    await api.saveSettings(this.value).catch(report)
+    this.timer = setTimeout(() => {
+      const sent = this.pending
+      this.pending = {}
+      void api.saveSettings(sent).catch(report)
+    }, 300)
   }
 }
 export const settings = new SettingsStore()
 
-interface OpenSource { content: string; saved: string; version: string }
+/** Text as the editor holds it: always \n. The file's own line ending is put back when saving. */
+interface OpenSource { content: string; saved: string; version: string; eol: string }
+const opened = ({ content, version }: Source): OpenSource => {
+  const text = content.replace(/\r\n?/g, '\n')
+  return { content: text, saved: text, version, eol: content.includes('\r\n') ? '\r\n' : '\n' }
+}
+const toDisk = (s: OpenSource, content: string) => (s.eol === '\n' ? content : content.replace(/\n/g, s.eol))
+
 export interface LibraryEntry extends BibEntry { path: string }
 
 export interface Library {
@@ -61,33 +71,106 @@ export interface Library {
   duplicates: LibraryEntry[][]
 }
 
+const otherKeys = (e: BibEntry) => (e.fields.ids ? e.fields.ids.split(',').map(s => s.trim()) : [])
+
+/** Works out references, labels and headings, redoing only what an edit touched. */
+class Analysis {
+  private bibs = new Map<string, { content: string; entries: LibraryEntry[] }>()
+  private indexes = new Map<string, { content: string; index: ProjectIndex }>()
+  private entries: LibraryEntry[] = []
+  private duplicates: LibraryEntry[][] = []
+
+  library(sources: Map<string, OpenSource>): Library {
+    let bibsChanged = false
+    for (const path of this.bibs.keys()) if (!sources.has(path)) { this.bibs.delete(path); bibsChanged = true }
+    for (const path of this.indexes.keys()) if (!sources.has(path)) this.indexes.delete(path)
+    const index: ProjectIndex = { labels: [], citations: [], bibitems: new Set(), citesAll: false, bibFiles: [] }
+    for (const [path, { content }] of sources) {
+      if (/\.bib$/i.test(path)) {
+        if (this.bibs.get(path)?.content === content) continue
+        this.bibs.set(path, { content, entries: parseBib(content).map(e => ({ ...e, path })) })
+        bibsChanged = true
+        continue
+      }
+      let known = this.indexes.get(path)
+      if (known?.content !== content) this.indexes.set(path, (known = { content, index: indexSources([[path, content]]) }))
+      const one = known!.index
+      index.labels.push(...one.labels)
+      index.citations.push(...one.citations)
+      index.bibFiles.push(...one.bibFiles)
+      for (const key of one.bibitems) index.bibitems.add(key)
+      index.citesAll ||= one.citesAll
+    }
+    if (bibsChanged) {
+      this.entries = [...this.bibs.values()].flatMap(b => b.entries)
+      this.duplicates = findDuplicates(this.entries)
+    }
+    const { entries, duplicates } = this
+    const uses = new Map<string, number>()
+    for (const c of index.citations) uses.set(c.name, (uses.get(c.name) ?? 0) + 1)
+    const known = new Set(index.bibitems)
+    // Entries can be used without a citation when another entry points at them.
+    const linked = new Set<string>()
+    for (const e of entries) {
+      known.add(e.key)
+      for (const id of otherKeys(e)) known.add(id)
+      for (const list of [e.fields.crossref, e.fields.xdata, e.fields.xref, e.fields.entryset]) for (const key of list?.split(',') ?? []) linked.add(key.trim())
+    }
+    const missing = new Map<string, { key: string; path: string; line: number }>()
+    for (const c of index.citations) if (!known.has(c.name) && !missing.has(c.name)) missing.set(c.name, { key: c.name, path: c.path, line: c.line })
+    return {
+      entries, index, uses, duplicates,
+      missing: [...missing.values()],
+      unused: index.citesAll ? [] : entries.filter(e => !uses.has(e.key) && !linked.has(e.key) && !otherKeys(e).some(id => uses.has(id))),
+    }
+  }
+}
+
+const isWithin = (path: string, folder: string) => path === folder || path.startsWith(folder + '/')
+
+/** Projects whose edits are not on disk yet. They outlive their page so nothing is lost. */
+const unsaved = new Map<string, ProjectStore>()
+window.addEventListener('beforeunload', e => {
+  for (const store of [...unsaved.values()]) if (store.dirtyPaths().length) { void store.saveAll(); e.preventDefault() }
+})
+export const projectStore = (name: string) => unsaved.get(name) ?? new ProjectStore(name)
+
 export class ProjectStore extends Observable {
+  readonly name: string
   readonly api
   files: FileEntry[] = []
   sources = new Map<string, OpenSource>()
   config: ProjectConfig = { mainFile: '', engine: 'pdflatex' }
+  trusted = false
   current = ''
   loaded = false
   loadError = ''
   conflicts = new Set<string>()
+  /** Set once TeX is known to be installed. */
+  canCompile = false
+  chapterOnly = false
   compiling = false
   result: CompileResult | null = null
   pdfVersion: string | null = null
   /** Set to move the cursor; the number makes repeated jumps to one place count. */
   jump: { path: string; line: number; n: number } | null = null
   highlight: { box: PdfBox; n: number } | null = null
-  cursorLine = 1
+  /** Renames so far, for whoever keeps something per path. */
+  moves: { from: string; to: string }[] = []
+  /** Kept apart from the store so that moving the cursor does not redraw everything. */
+  cursor = Object.assign(new Observable(), { line: 1 })
 
+  private active = false
   private timers = new Map<string, ReturnType<typeof setTimeout>>()
   private saves = new Map<string, Promise<void>>()
+  private moving: Promise<unknown> = Promise.resolve()
   private compileTimer?: ReturnType<typeof setTimeout>
   private again = false
   private savesDone = 0
   private count = 0
-  private events?: EventSource
-  private cache: { edits: number; library?: Library; outline?: Heading[] } = { edits: -1 }
+  private analysis = new Analysis()
   private edits = 0
-  readonly name: string
+  private cache: { edits: number; library?: Library; outline?: Heading[] } = { edits: -1 }
 
   constructor(name: string) {
     super()
@@ -96,46 +179,58 @@ export class ProjectStore extends Observable {
   }
 
   start() {
+    this.active = true
     void this.refresh().then(() => {
       if (!this.current) this.open(this.config.mainFile || [...this.sources.keys()][0] || '')
     })
-    this.events = new EventSource(this.api.eventsUrl)
-    this.events.onmessage = () => void this.refresh()
-    window.addEventListener('beforeunload', this.warnUnsaved)
+    const events = new EventSource(this.api.eventsUrl)
+    events.onmessage = e => {
+      const event = JSON.parse(e.data) as ProjectEvent
+      if (event.type === 'changed') void this.refresh()
+      // The first pass is worth showing while later ones settle the references.
+      else if (this.compiling) { this.pdfVersion = event.version; this.changed() }
+    }
     return () => {
-      this.events?.close()
+      this.active = false
+      events.close()
       clearTimeout(this.compileTimer)
-      window.removeEventListener('beforeunload', this.warnUnsaved)
-      void this.saveAll()
+      void this.saveAll().then(() => {
+        const [path] = this.dirtyPaths()
+        if (path && !this.active) notices.show(`${path} in ${this.name} has edits that are not saved. Open the project again to keep them.`, true)
+      })
     }
   }
 
-  private warnUnsaved = (e: BeforeUnloadEvent) => {
-    if ([...this.sources.values()].some(s => s.content !== s.saved)) { void this.saveAll(); e.preventDefault() }
-  }
+  dirtyPaths = () => [...this.sources.keys()].filter(this.isDirty)
+  isDirty = (path: string) => { const s = this.sources.get(path); return !!s && s.content !== s.saved }
+  content = (path: string) => this.sources.get(path)?.content
+  private noteUnsaved() { if (this.dirtyPaths().length) unsaved.set(this.name, this); else unsaved.delete(this.name) }
 
   /** Takes over what is on disk, except where there are unsaved edits. */
   async refresh() {
     try {
+      await this.moving
       let p, before
       // A save that finished while we were reading makes the answer out of date, so read again.
-      do { before = this.savesDone; p = await this.api.open() } while (before !== this.savesDone)
+      do {
+        before = this.savesDone
+        p = await this.api.open(Object.fromEntries([...this.sources].map(([path, s]) => [path, s.version])))
+      } while (before !== this.savesDone)
+      if (p.config.mainFile !== this.config.mainFile) this.result = null
       this.files = p.files
       this.config = p.config
+      this.trusted = p.trusted
       if (!this.compiling) this.pdfVersion = p.pdfVersion
       for (const [path, source] of Object.entries(p.sources)) {
         const mine = this.sources.get(path)
-        if (!mine || mine.content === mine.saved && !this.saves.has(path)) {
-          if (mine?.version === source.version) continue
-          this.sources.set(path, { content: source.content, saved: source.content, version: source.version })
-          this.conflicts.delete(path)
-          this.edits++
-        }
         // Files with unsaved edits are left alone; saving them detects a real conflict.
+        if (mine && (this.isDirty(path) || this.saves.has(path))) continue
+        this.sources.set(path, opened(source))
+        this.conflicts.delete(path)
+        this.edits++
       }
-      for (const [path, mine] of this.sources) {
-        if (!p.sources[path] && mine.content === mine.saved) { this.sources.delete(path); this.edits++ }
-      }
+      const present = new Set([...Object.keys(p.sources), ...p.unchanged])
+      for (const path of [...this.sources.keys()]) if (!present.has(path) && !this.isDirty(path)) { this.sources.delete(path); this.edits++ }
       if (this.current && !this.files.some(f => f.path === this.current) && !this.sources.has(this.current)) this.current = this.config.mainFile
       this.loaded = true
       this.loadError = ''
@@ -145,9 +240,6 @@ export class ProjectStore extends Observable {
     }
     this.changed()
   }
-
-  content = (path: string) => this.sources.get(path)?.content
-  isDirty = (path: string) => { const s = this.sources.get(path); return !!s && s.content !== s.saved }
 
   open(path: string, line?: number) {
     if (!path) return
@@ -162,8 +254,9 @@ export class ProjectStore extends Observable {
     if (!s || s.content === content) return
     s.content = content
     this.edits++
+    this.noteUnsaved()
     clearTimeout(this.timers.get(path))
-    if (!this.conflicts.has(path)) this.timers.set(path, setTimeout(() => void this.save(path), 600))
+    if (!this.conflicts.has(path)) this.timers.set(path, setTimeout(() => void this.save(path), 400))
     this.changed()
   }
 
@@ -171,11 +264,12 @@ export class ProjectStore extends Observable {
   save(path: string): Promise<void> {
     clearTimeout(this.timers.get(path))
     const run = async () => {
+      await this.moving
       const s = this.sources.get(path)
       if (!s || s.content === s.saved || this.conflicts.has(path)) return
       const content = s.content
       try {
-        const { version } = await this.api.save(path, content, s.version)
+        const { version } = await this.api.save(path, toDisk(s, content), s.version)
         s.saved = content
         s.version = version
         this.savesDone++
@@ -187,6 +281,7 @@ export class ProjectStore extends Observable {
           this.timers.set(path, setTimeout(() => void this.save(path), 5000))
         }
       }
+      this.noteUnsaved()
       this.changed()
     }
     const next = (this.saves.get(path) ?? Promise.resolve()).then(run)
@@ -194,26 +289,28 @@ export class ProjectStore extends Observable {
     void next.then(() => { if (this.saves.get(path) === next) this.saves.delete(path) })
     return next
   }
-  saveAll = () => Promise.all([...this.sources.keys()].filter(this.isDirty).map(p => this.save(p)))
+  saveAll = () => Promise.all(this.dirtyPaths().map(p => this.save(p)))
 
   async resolveConflict(path: string, keep: 'mine' | 'theirs') {
     const mine = this.sources.get(path)
     if (!mine) return
     try {
-      const theirs = (await this.api.open()).sources[path]
+      const theirs = (await this.api.open({})).sources[path]
       this.conflicts.delete(path)
       if (keep === 'theirs') {
-        if (theirs) this.sources.set(path, { content: theirs.content, saved: theirs.content, version: theirs.version })
+        if (theirs) this.sources.set(path, opened(theirs))
         else this.sources.delete(path)
         this.edits++
       } else if (theirs) {
-        mine.saved = theirs.content
-        mine.version = theirs.version
+        const disk = opened(theirs)
+        mine.saved = disk.saved
+        mine.version = disk.version
         await this.save(path)
       } else {
-        await this.api.upload(path, new File([mine.content], 'file'))
+        await this.api.upload(path, new File([toDisk(mine, mine.content)], 'file'))
         this.sources.delete(path)
       }
+      this.noteUnsaved()
       await this.refresh()
     } catch (e) { report(e) }
   }
@@ -233,46 +330,73 @@ export class ProjectStore extends Observable {
   }
 
   async move(from: string, to: string) {
-    const current = this.current
-    const moved = await this.change(() => this.api.move(from, to))
-    if (!moved) return
-    if (current === from || current.startsWith(from + '/')) this.open(to + current.slice(from.length))
     const main = this.config.mainFile
-    if (main === from || main.startsWith(from + '/')) await this.setConfig({ mainFile: to + main.slice(from.length) })
+    const moved = await this.change(() => {
+      // Saves wait for this, and edits typed meanwhile follow the file to its new name.
+      const work = this.api.move(from, to).then(() => this.rename(from, to))
+      this.moving = work.catch(() => {})
+      return work
+    })
+    if (moved && isWithin(main, from)) await this.setConfig({ mainFile: to + main.slice(from.length) })
+  }
+
+  private rename(from: string, to: string) {
+    const renamed = (path: string) => (isWithin(path, from) ? to + path.slice(from.length) : path)
+    const waiting = [...this.timers].filter(([p]) => isWithin(p, from))
+    for (const [path, timer] of waiting) { clearTimeout(timer); this.timers.delete(path) }
+    this.sources = new Map([...this.sources].map(([p, s]) => [renamed(p), s]))
+    this.conflicts = new Set([...this.conflicts].map(renamed))
+    this.current = renamed(this.current)
+    this.moves = [...this.moves, { from, to }]
+    this.edits++
+    this.changed()
+    for (const path of this.dirtyPaths()) if (isWithin(path, to)) this.timers.set(path, setTimeout(() => void this.save(path), 400))
   }
 
   async setConfig(change: Partial<ProjectConfig>) {
-    try { this.config = await this.api.saveConfig({ ...this.config, ...change }) } catch (e) { report(e) }
-    this.edits++
-    this.changed()
+    try { await this.api.saveConfig({ ...this.config, ...change }) } catch (e) { report(e) }
+    await this.refresh()
     if (settings.value.autoCompile) this.compileSoon()
   }
+  async setTrusted(trusted: boolean) {
+    try { await this.api.trust(trusted) } catch (e) { report(e) }
+    await this.refresh()
+  }
+  setChapterOnly(on: boolean) { this.chapterOnly = on; this.changed(); void this.compile() }
+
+  get ready() { return this.canCompile && !!this.config.mainFile }
+  /** Only a document split with \include can be compiled one chapter at a time. */
+  get hasChapters() { return includes(this.content(this.config.mainFile) ?? '').length > 1 }
 
   private compileSoon() {
     clearTimeout(this.compileTimer)
-    this.compileTimer = setTimeout(() => void this.compile(), 700)
+    if (this.active && this.ready) this.compileTimer = setTimeout(() => void this.compile(), 150)
   }
 
   async compile() {
     clearTimeout(this.compileTimer)
+    if (!this.ready) return
     if (this.compiling) { this.again = true; return }
     this.compiling = true
     this.changed()
     try {
       await this.saveAll()
-      const result = await this.api.compile()
+      // Saving asks for a compile of its own, which this one already covers.
+      clearTimeout(this.compileTimer)
+      const chapter = this.chapterOnly && this.pdfVersion ? chapterOf(this.texts(), this.config.mainFile, this.current) : null
+      const result = await this.api.compile(chapter)
       this.pdfVersion = result.pdfVersion
       if (result.status !== 'stopped' || result.issues.length) this.result = result
     } catch (e) { report(e) }
     this.compiling = false
     this.changed()
-    if (this.again) { this.again = false; void this.compile() }
+    if (this.again) { this.again = false; if (this.active) void this.compile() }
   }
   async stop() { this.again = false; await this.api.stop().catch(report) }
 
-  async showInPdf(path = this.current, line = this.cursorLine) {
+  async showInPdf() {
     try {
-      const { box } = await this.api.toPdf(path, line)
+      const { box } = await this.api.toPdf(this.current, this.cursor.line)
       if (!box) return notices.show('This line has no matching place in the PDF. Compile first, or try a line with text.')
       this.highlight = { box, n: ++this.count }
       this.changed()
@@ -286,31 +410,11 @@ export class ProjectStore extends Observable {
     } catch (e) { report(e) }
   }
 
+  private texts = () => new Map([...this.sources].map(([p, s]) => [p, s.content]))
   private get derived() {
     if (this.cache.edits !== this.edits) this.cache = { edits: this.edits }
     return this.cache
   }
-  private texts = () => new Map([...this.sources].map(([p, s]) => [p, s.content]))
-
   get outline(): Heading[] { return (this.derived.outline ??= outline(this.texts(), this.config.mainFile)) }
-
-  get library(): Library {
-    const cache = this.derived
-    if (cache.library) return cache.library
-    const entries = [...this.sources].filter(([p]) => /\.bib$/i.test(p)).flatMap(([path, s]) => parseBib(s.content).map(e => ({ ...e, path })))
-    const index = indexSources([...this.sources].map(([p, s]) => [p, s.content]))
-    const uses = new Map<string, number>()
-    for (const c of index.citations) uses.set(c.name, (uses.get(c.name) ?? 0) + 1)
-    const known = new Set([...entries.flatMap(e => [e.key, ...(e.fields.ids ?? '').split(',').map(s => s.trim())]), ...index.bibitems])
-    const missing = new Map<string, { key: string; path: string; line: number }>()
-    for (const c of index.citations) if (!known.has(c.name) && !missing.has(c.name)) missing.set(c.name, { key: c.name, path: c.path, line: c.line })
-    // Entries can be used without a citation when another entry points at them.
-    const linked = new Set(entries.flatMap(e => [e.fields.crossref, e.fields.xdata, e.fields.xref].filter(Boolean)))
-    return (cache.library = {
-      entries, index, uses,
-      missing: [...missing.values()],
-      unused: index.citesAll ? [] : entries.filter(e => !uses.has(e.key) && !linked.has(e.key) && !(e.fields.ids ?? '').split(',').some(id => uses.has(id.trim()))),
-      duplicates: findDuplicates(entries),
-    })
-  }
+  get library(): Library { return (this.derived.library ??= this.analysis.library(this.sources)) }
 }

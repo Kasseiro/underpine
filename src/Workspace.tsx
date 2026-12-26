@@ -4,12 +4,12 @@ import { countWords } from '../shared/latex.ts'
 import { isImageFile, type Status } from '../shared/types.ts'
 import { Editor } from './Editor.tsx'
 import { Files, Outline } from './Files.tsx'
-import { MissingTex } from './Home.tsx'
+import { SetupNotice } from './Home.tsx'
 import { PdfView } from './PdfView.tsx'
 import { References } from './References.tsx'
 import { Search } from './Search.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
-import { ProjectStore, useStore } from './store.ts'
+import { projectStore, useStore } from './store.ts'
 
 type Panel = 'files' | 'search' | 'references'
 type Layout = 'both' | 'source' | 'pdf'
@@ -23,7 +23,7 @@ function Divider({ label, value, min, max, onChange }: { label: string; value: n
 }
 
 export function Workspace({ name, status, dark }: { name: string; status: Status; dark: boolean }) {
-  const store = useStore(useMemo(() => new ProjectStore(name), [name]))
+  const store = useStore(useMemo(() => projectStore(name), [name]))
   const [panel, setPanel] = useState<Panel | null>('files')
   const [layout, setLayout] = useState<Layout>('both')
   const [showSettings, setShowSettings] = useState(false)
@@ -31,7 +31,7 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
   const [split, setSplit] = useState(() => remembered('underpine.split', 50))
   const main = useRef<HTMLDivElement>(null)
 
-  useEffect(() => { document.title = `${name} – Underpine`; return store.start() }, [store])
+  useEffect(() => { document.title = `${name} – Underpine`; store.canCompile = status.tools.latexmk; return store.start() }, [store])
   useEffect(() => { localStorage.setItem('underpine.side', String(side)); localStorage.setItem('underpine.split', String(split)) }, [side, split])
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
@@ -51,10 +51,9 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
   if (!store.loaded) return null
 
   const { missing, duplicates } = store.library
-  const canCompile = status.tools.latexmk && !!store.config.mainFile
   const tab = (id: Panel, title: string, Icon: typeof SearchIcon) => <button className="icon" aria-label={title} title={title} aria-pressed={panel === id} onClick={() => setPanel(panel === id ? null : id)}><Icon size={18} />{id === 'references' && missing.length + duplicates.length > 0 && <span className="dot" />}</button>
   const view = (id: Layout, title: string, Icon: typeof SearchIcon) => <button className="icon" aria-label={title} title={title} aria-pressed={layout === id} onClick={() => setLayout(id)}><Icon size={16} /></button>
-  const conflict = store.conflicts.has(store.current)
+  const [conflict] = store.conflicts
 
   return (
     <div className="workspace">
@@ -65,7 +64,11 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
         {view('source', 'Source only', FileText)}{view('both', 'Source and PDF', Columns2)}{view('pdf', 'PDF only', PanelRight)}
         <button className="icon" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Gear size={16} /></button>
       </header>
-      <MissingTex status={status} />
+      <SetupNotice status={status} />
+      {conflict && <div className="banner" role="alert">
+        <p>Another program changed or deleted <strong>{conflict}</strong> while you had unsaved edits. Which version do you want to keep?</p>
+        <div className="inline"><button className="button" onClick={() => void store.resolveConflict(conflict, 'theirs')}>Use the one on disk</button><button className="button primary" onClick={() => void store.resolveConflict(conflict, 'mine')}>Keep mine</button>{conflict !== store.current && <button className="link" onClick={() => store.open(conflict)}>Show my version</button>}</div>
+      </div>}
       <div className="body">
         <nav aria-label="Panels">{tab('files', 'Files and outline', FilesIcon)}{tab('search', 'Search (Ctrl+Shift+F)', SearchIcon)}{tab('references', 'References', BookMarked)}</nav>
         {panel && <>
@@ -80,25 +83,21 @@ export function Workspace({ name, status, dark }: { name: string; status: Status
           <section className="pane source" aria-label="Source" hidden={layout === 'pdf'} style={{ flexBasis: layout === 'both' ? `${split}%` : '100%' }}>
             <div className="bar">
               <span className="path">{store.current || 'No file open'}</span>
-              <span className="note" role="status">{store.isDirty(store.current) ? (conflict ? 'Not saved' : 'Saving…') : ''}</span>
+              <span className="note" role="status">{store.isDirty(store.current) ? (store.conflicts.has(store.current) ? 'Not saved' : 'Saving…') : ''}</span>
               <span className="space" />
               {words !== null && <span className="note" title="An estimate for this file">{words.toLocaleString()} {words === 1 ? 'word' : 'words'}</span>}
               <button className="icon" aria-label="Show this line in the PDF" title="Show this line in the PDF (Ctrl+Alt+J)" disabled={!store.pdfVersion || !status.tools.synctex} onClick={() => { if (layout === 'source') setLayout('both'); void store.showInPdf() }}><LocateFixed size={16} /></button>
             </div>
-            {conflict && <div className="banner" role="alert">
-              <p>Another program changed or deleted this file while you had unsaved edits. Which version do you want to keep?</p>
-              <div className="inline"><button className="button" onClick={() => void store.resolveConflict(store.current, 'theirs')}>Use the one on disk</button><button className="button primary" onClick={() => void store.resolveConflict(store.current, 'mine')}>Keep mine</button></div>
-            </div>}
             <Editor store={store} dark={dark} />
             {text === undefined && store.current && (isImageFile(store.current)
               ? <div className="image"><img src={store.api.rawUrl(store.current)} alt={store.current} /></div>
-              : <p className="empty">This file cannot be edited here. It is not UTF-8 text, or it is too large.</p>)}
+              : <p className="empty">This file cannot be edited here. It is not UTF-8 text, it is too large, or it is a link to somewhere outside the project.</p>)}
           </section>
           {layout === 'both' && <Divider label="Source width" value={split} min={20} max={80} onChange={(x, step) => setSplit(old => {
             const r = main.current!.getBoundingClientRect()
             return Math.min(80, Math.max(20, x === null ? old + step * 2 : ((x - r.left) / r.width) * 100))
           })} />}
-          <div className="holder" hidden={layout === 'source'}><PdfView store={store} canCompile={canCompile} /></div>
+          <div className="holder" hidden={layout === 'source'}><PdfView store={store} /></div>
         </div>
       </div>
       {showSettings && <SettingsPanel store={store} onClose={() => setShowSettings(false)} />}

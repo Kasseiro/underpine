@@ -4,12 +4,12 @@ import { bracketMatching, foldGutter, foldKeymap, foldService, HighlightStyle, i
 import { stex } from '@codemirror/legacy-modes/mode/stex'
 import { setDiagnostics } from '@codemirror/lint'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state'
+import { Annotation, Compartment, EditorSelection, EditorState, Prec, type Extension } from '@codemirror/state'
 import { drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 import { useEffect, useRef } from 'react'
 import type { Settings } from '../shared/types.ts'
-import { latexCompletions } from './latexCompletion.ts'
+import { enterAfterFullWord, expandSnippet, latexCompletions } from './latexCompletion.ts'
 import { settings, useStore, type ProjectStore } from './store.ts'
 
 const colours = HighlightStyle.define([
@@ -43,6 +43,9 @@ const folding = foldService.of((state, from) => {
   }
   return level >= 0 && state.doc.lines > first.number ? { from: first.to, to: state.doc.length } : null
 })
+
+/** Marks changes that come from the store rather than from the user. */
+const fromStore = Annotation.define<boolean>()
 
 const wrapIn = (command: string) => (view: EditorView) => {
   view.dispatch(view.state.changeByRange(r => ({
@@ -100,6 +103,7 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
   const states = useRef(new Map<string, { state: EditorState; scroll: number }>())
   const shown = useRef('')
   const jumped = useRef(0)
+  const movesSeen = useRef(store.moves.length)
   const { keys, look } = useRef({ keys: new Compartment(), look: new Compartment() }).current
   const loadedKeys = useRef<Extension>([])
   const path = store.current
@@ -116,14 +120,14 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
     ]
   }
 
-  const newState = (file: string, doc: string) => EditorState.create({
+  const newState = (doc: string) => EditorState.create({
     doc,
     extensions: [
       keys.of(loadedKeys.current),
       keymap.of([
         { key: 'Mod-Enter', run: () => { void store.compile(); return true } },
         { key: 'Mod-s', run: () => { void store.compile(); return true } },
-        { key: 'Mod-Alt-j', run: v => { void store.showInPdf(file, v.state.doc.lineAt(v.state.selection.main.head).number); return true } },
+        { key: 'Mod-Alt-j', run: () => { void store.showInPdf(); return true } },
         { key: 'Mod-b', run: wrapIn('textbf') },
         { key: 'Mod-i', run: wrapIn('textit') },
       ]),
@@ -134,14 +138,16 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
       // The mode is meant for TeX; in .bib files it still colours braces and commands sensibly.
       StreamLanguage.define({ ...stex, languageData: { ...stex.languageData, commentTokens: { line: '%' } } }),
       syntaxHighlighting(colours),
+      // Comes first because the suggestion list handles Enter with the highest priority.
+      Prec.highest(keymap.of([{ key: 'Tab', run: v => expandSnippet(v) || acceptCompletion(v) }, { key: 'Enter', run: enterAfterFullWord }])),
       autocompletion({ override: [latexCompletions(() => store)], icons: false }),
-      keymap.of([{ key: 'Tab', run: acceptCompletion }, ...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, ...defaultKeymap, indentWithTab]),
+      keymap.of([...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, ...defaultKeymap, indentWithTab]),
       theme,
       EditorView.updateListener.of(u => {
-        if (u.docChanged) store.edit(file, u.state.doc.toString())
+        if (u.docChanged && !u.transactions.some(t => t.annotation(fromStore))) store.edit(shown.current, u.state.doc.toString())
         if (u.selectionSet || u.docChanged) {
           const line = u.state.doc.lineAt(u.state.selection.main.head).number
-          if (line !== store.cursorLine) { store.cursorLine = line; store.changed() }
+          if (line !== store.cursor.line) { store.cursor.line = line; store.cursor.changed() }
         }
       }),
     ],
@@ -156,15 +162,24 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
   // Shows the current file, keeping cursor, scroll and undo history per file.
   useEffect(() => {
     const v = view.current
-    if (!v || content === undefined) return
+    if (!v) return
+    // Renamed files keep their undo history and cursor.
+    for (const { from, to } of store.moves.slice(movesSeen.current)) {
+      const renamed = (p: string) => (p === from || p.startsWith(from + '/') ? to + p.slice(from.length) : p)
+      shown.current = renamed(shown.current)
+      states.current = new Map([...states.current].map(([p, s]) => [renamed(p), s]))
+    }
+    movesSeen.current = store.moves.length
+    if (content === undefined) return
     if (shown.current !== path) {
       if (shown.current) states.current.set(shown.current, { state: v.state, scroll: v.scrollDOM.scrollTop })
       const kept = states.current.get(path)
       shown.current = path
-      v.setState(kept?.state ?? newState(path, content))
+      v.setState(kept?.state ?? newState(content))
       v.dispatch({ effects: [look.reconfigure(appearance()), keys.reconfigure(loadedKeys.current)] })
       if (kept) requestAnimationFrame(() => { v.scrollDOM.scrollTop = kept.scroll })
-      store.cursorLine = v.state.doc.lineAt(v.state.selection.main.head).number
+      store.cursor.line = v.state.doc.lineAt(v.state.selection.main.head).number
+      store.cursor.changed()
     }
     const doc = v.state.doc.toString()
     if (doc !== content) {
@@ -173,9 +188,9 @@ export function Editor({ store, dark }: { store: ProjectStore; dark: boolean }) 
       while (start < doc.length && start < content.length && doc[start] === content[start]) start++
       let end = 0
       while (end < doc.length - start && end < content.length - start && doc[doc.length - 1 - end] === content[content.length - 1 - end]) end++
-      v.dispatch({ changes: { from: start, to: doc.length - end, insert: content.slice(start, content.length - end) } })
+      v.dispatch({ changes: { from: start, to: doc.length - end, insert: content.slice(start, content.length - end) }, annotations: fromStore.of(true) })
     }
-  }, [path, content])
+  }, [path, content, store.moves])
 
   useEffect(() => {
     const v = view.current

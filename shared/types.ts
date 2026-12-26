@@ -39,8 +39,6 @@ export interface Settings {
   closeBrackets: boolean
   autoCompile: boolean
   snippets: Snippet[]
-  /** Projects allowed to run their own programs while compiling. */
-  trusted: string[]
 }
 
 export const defaultSettings: Settings = {
@@ -60,11 +58,12 @@ export const defaultSettings: Settings = {
     { trigger: 'tab', body: '\\begin{table}[htbp]\n  \\centering\n  \\caption{${caption}}\n  \\label{tab:${label}}\n  \\begin{tabular}{ll}\n    ${cells}\n  \\end{tabular}\n\\end{table}' },
     { trigger: 'eq', body: '\\begin{equation}\n  \\label{eq:${label}}\n  ${formula}\n\\end{equation}' },
   ],
-  trusted: [],
 }
 
 export interface Status {
   tools: Record<'latexmk' | Engine | 'biber' | 'synctex', boolean>
+  /** Whether untrusted projects are compiled in a sandbox. */
+  sandbox: boolean
   projectsFolder: string
   templates: string[]
 }
@@ -74,3 +73,16 @@ export interface PdfBox { page: number; x: number; y: number; width: number; hei
 const textExtensions = /\.(tex|ltx|bib|sty|cls|bst|bbx|cbx|def|cfg|tikz|pgf|txt|md|csv|tsv|dat|json|ya?ml|r|py|m|jl)$/i
 export const isTextFile = (path: string) => textExtensions.test(path) || /(^|\/)(latexmkrc|Makefile|LICENSE|README)$/.test(path)
 export const isImageFile = (path: string) => /\.(png|jpe?g|gif|svg|webp)$/i.test(path)
+
+export interface OpenedProject {
+  files: FileEntry[]
+  /** Text files, except those the browser already has in the same version. */
+  sources: Record<string, Source>
+  unchanged: string[]
+  config: ProjectConfig
+  pdfVersion: string | null
+  /** Whether documents in this project may start other programs while compiling. */
+  trusted: boolean
+}
+
+export type ProjectEvent = { type: 'changed' } | { type: 'pdf'; version: string }

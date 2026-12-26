@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "vite build --logLevel warn && node server/index.ts",
-    "dev": "concurrently -k -n server,web \"node --watch server/index.ts\" \"vite\"",
+    "dev": "concurrently -k -n server,web \"UNDERPINE_DEV=1 node --watch server/index.ts\" \"vite\"",
     "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc"

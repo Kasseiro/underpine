@@ -13,13 +13,15 @@ function when(time: number) {
   return new Date(time).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export function MissingTex({ status }: { status: Status }) {
+export function SetupNotice({ status }: { status: Status }) {
   const { tools } = status
-  if (tools.latexmk && tools.pdflatex) return null
+  if (tools.latexmk && tools.pdflatex) {
+    return status.sandbox ? null : <div className="banner" role="status"><p>Documents compile without a sandbox, so only open projects from people you trust. On Linux, installing the <strong>bubblewrap</strong> package turns the sandbox on.</p></div>
+  }
   return (
     <div className="banner" role="status">
       <p>You can write now, but making PDFs needs TeX Live, which is not installed. On Ubuntu or Debian, run this and then reload the page:</p>
-      <code>sudo apt install texlive-latex-extra texlive-science texlive-publishers texlive-bibtex-extra texlive-xetex texlive-luatex latexmk biber</code>
+      <code>sudo apt install texlive-latex-extra texlive-science texlive-publishers texlive-bibtex-extra texlive-xetex texlive-luatex latexmk biber bubblewrap</code>
     </div>
   )
 }
@@ -35,7 +37,7 @@ export function Home({ status }: { status: Status }) {
   return (
     <div className="home">
       <header><h1><img src="/icon.svg" alt="" width={24} height={24} /> Underpine</h1><button className="icon" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Gear size={16} /></button></header>
-      <MissingTex status={status} />
+      <SetupNotice status={status} />
       <main>
         <section>
           <h2>Projects</h2>

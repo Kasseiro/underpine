@@ -1,0 +1,77 @@
+/**
+ * Runs TeX for projects the user has not marked as trusted.
+ *
+ * TeX's own limits are not enough: helpers such as latexmk and Biber have had ways to start other
+ * programs from inside a document. With bubblewrap (Linux), a document sees the system read-only,
+ * an empty home folder, no network, and can write only to its build folder.
+ */
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { access, constants, mkdir, realpath } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { promisify } from 'node:util'
+import { folders } from './files.ts'
+
+const run = promisify(execFile)
+
+export async function findProgram(name: string): Promise<string | null> {
+  for (const folder of (process.env.PATH ?? '').split(delimiter)) {
+    if (folder && await access(join(folder, name), constants.X_OK).then(() => true, () => false)) return join(folder, name)
+  }
+  return null
+}
+
+const isolate = ['--unshare-all', '--die-with-parent', '--new-session', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc']
+let probe: Promise<boolean> | undefined
+/** Some systems have bubblewrap but do not let ordinary users run it, so try it once. */
+export const sandboxWorks = () => (probe ??= run('bwrap', [...isolate, 'true']).then(() => true, () => false))
+
+let biber: Promise<boolean> | undefined
+/** Older versions of Biber run Perl code found in a document. 2.24 is known not to. */
+export const biberIsSafe = () => (biber ??= run('biber', ['--version']).then(({ stdout }) => {
+  const [, major, minor] = /version: (\d+)\.(\d+)/.exec(stdout) ?? []
+  return Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 24)
+}, () => true))
+
+let trees: Promise<string[]> | undefined
+/** Where TeX and the user's fonts live, for when that is inside a folder the sandbox hides. */
+const readable = () => (trees ??= (async () => {
+  const names = ['TEXMFROOT', 'TEXMFDIST', 'TEXMFLOCAL', 'TEXMFSYSVAR', 'TEXMFSYSCONFIG', 'TEXMFHOME', 'TEXMFCONFIG']
+  const found = await Promise.all(names.map(n => run('kpsewhich', [`-var-value=${n}`]).then(r => r.stdout.trim(), () => '')))
+  const latexmk = await findProgram('latexmk')
+  const home = homedir()
+  const paths = [...found, latexmk && join(await realpath(latexmk), '..'), latexmk && join(latexmk, '..'),
+    ...['.fonts', '.local/share/fonts', '.config/fontconfig', '.cache/fontconfig'].map(p => join(home, p)), '/run/current-system']
+  return [...new Set(paths.filter((p): p is string => !!p && p.startsWith('/') && existsSync(p)))]
+    // Never the whole home folder, whatever TeX is configured to say.
+    .filter(p => p !== '/' && !home.startsWith(p))
+})())
+
+const kept = /^(PATH|HOME|USER|LANG|LANGUAGE|LC_\w+|TZ|TEX\w*|BIBINPUTS|BSTINPUTS|MF\w*|SOURCE_DATE_EPOCH|FORCE_SOURCE_DATE)$/
+
+export interface Command { file: string; args: string[]; env: NodeJS.ProcessEnv }
+export interface Access { root: string; writable: string[]; readonly?: string[] }
+
+/** Prepares a command for an untrusted project. Everything it may touch has to be listed. */
+export async function confined(command: string[], { root, writable, readonly = [] }: Access, extra: NodeJS.ProcessEnv = {}): Promise<Command> {
+  // Font caches are shared by untrusted projects only, so they cannot plant anything in the user's own.
+  // Some builds of Biber unpack themselves on first use, which takes seconds, so that is kept there too.
+  const cache = join(folders.cache, 'texmf-var')
+  await mkdir(cache, { recursive: true })
+  const env: NodeJS.ProcessEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => kept.test(k))), ...extra, TEXMFVAR: cache, PAR_GLOBAL_TMPDIR: cache, max_print_line: '10000' }
+  // A document that never stops writing should not fill the disk.
+  const limited = await findProgram('prlimit') ? ['prlimit', '--fsize=1000000000', '--', ...command] : command
+  if (!await sandboxWorks()) return { file: limited[0], args: limited.slice(1), env }
+  const bind = (kind: string, paths: string[]) => paths.flatMap(p => [kind, p, p])
+  const hidden = [...new Set([homedir(), '/home', '/root', '/tmp', '/var/tmp', '/run', tmpdir()])].filter(existsSync)
+  return {
+    file: 'bwrap',
+    args: [
+      ...isolate, ...hidden.sort((a, b) => a.length - b.length).flatMap(p => ['--tmpfs', p]), '--dir', homedir(),
+      ...bind('--ro-bind', [...await readable(), root, ...readonly]), ...bind('--bind', [cache, ...writable]),
+      '--chdir', root, '--', ...limited,
+    ],
+    env,
+  }
+}

@@ -1,4 +1,4 @@
-import { formatEntry, parseBib, type EntryDraft } from '../shared/bibtex.ts'
+import { balanced, formatEntry, parseBib, type EntryDraft } from '../shared/bibtex.ts'
 import { HttpError } from './files.ts'
 
 export type Identifier = { kind: 'doi' | 'arxiv' | 'isbn'; value: string }
@@ -29,16 +29,28 @@ async function get(url: string, accept: string): Promise<string> {
   }
   if (response.status === 404) throw new HttpError(404, 'Nothing was found for that identifier.')
   if (!response.ok) throw new HttpError(502, `The lookup service answered with an error (${response.status}). Try again in a moment.`)
-  return response.text()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length
+    if (size > 1_000_000) throw new HttpError(502, 'The lookup service sent far more than a reference.')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8')
 }
+
+/** Commands that do things instead of describing text. They have no place in a reference. */
+const active = /\\(immediate|write|read|input|include|open(in|out)|close(in|out)|directlua|latelua|lua\w*|catcode|csname|scantokens|special|pdf\w+|ShellEscape|[egx]?def|let|futurelet|(re)?newcommand|providecommand|AtBegin\w+|AtEnd\w+|every\w+|loop|usepackage|RequirePackage)(?![a-zA-Z])|\^\^/
 
 /** Registries send HTML entities and bare ampersands that LaTeX cannot take. */
 export function clean(entry: EntryDraft): EntryDraft {
   const verbatim = new Set(['url', 'doi', 'eprint', 'file'])
   const fields: Record<string, string> = {}
   for (const [name, value] of Object.entries(entry.fields)) {
-    let v = value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/<\/?[a-z][^>]*>/gi, '').replace(/\s+/g, ' ').trim()
+    let v = value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/<\/?[a-z][^<>]*>/gi, '').replace(/\s+/g, ' ').trim()
     if (!verbatim.has(name)) v = v.replace(/(^|[^\\])([&%#])/g, '$1\\$2')
+    if (!balanced(v) || active.test(v)) throw new HttpError(502, `The answer has something unusual in the field “${name}”, so it was not used. Add this reference by hand.`)
+    if (name === 'pages') v = v.replace(/[–—]/g, '--')
     if (v) fields[name] = v
   }
   if (fields.doi && fields.url && /doi\.org\//.test(fields.url)) delete fields.url
@@ -53,12 +65,14 @@ export async function lookup(input: string): Promise<string> {
     const data = JSON.parse(await get(`https://openlibrary.org/api/books?bibkeys=ISBN:${id.value}&format=json&jscmd=data`, 'application/json'))
     const book = data[`ISBN:${id.value}`]
     if (!book) throw new HttpError(404, 'Open Library has no book with that ISBN.')
-    const names = (list?: { name: string }[]) => (list ?? []).map(a => a.name).join(' and ')
+    // Anyone can edit Open Library, and it holds plain text, so TeX's own characters are dropped.
+    const text = (value: unknown) => String(value ?? '').replace(/[\\{}]/g, '')
+    const names = (list?: { name: string }[]) => (list ?? []).map(a => text(a.name)).join(' and ')
     return formatEntry(clean({
       type: 'book', key: 'book',
       fields: {
         author: names(book.authors),
-        title: book.title + (book.subtitle ? `: ${book.subtitle}` : ''),
+        title: text(book.title) + (book.subtitle ? `: ${text(book.subtitle)}` : ''),
         publisher: names(book.publishers),
         year: /\d{4}/.exec(book.publish_date ?? '')?.[0] ?? '',
         isbn: id.value,

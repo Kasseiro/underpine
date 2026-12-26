@@ -2,7 +2,7 @@ import { ChevronRight, FilePlus, FolderPlus, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { FileEntry } from '../shared/types.ts'
 import { Ask, type Question } from './Dialog.tsx'
-import { notices, type ProjectStore } from './store.ts'
+import { notices, report, useStore, type ProjectStore } from './store.ts'
 
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
 const nameOf = (path: string) => path.split('/').pop()!
@@ -26,7 +26,8 @@ export function Files({ store }: { store: ProjectStore }) {
     },
   })
   const upload = (list: Iterable<File>, to: string) => store.change(async () => {
-    for (const file of list) await store.api.upload(join(to, file.name), file)
+    // One file that cannot be added should not hold back the rest.
+    for (const file of list) await store.api.upload(join(to, file.name), file).catch(report)
   })
 
   const choose = (f: FileEntry) => {
@@ -94,7 +95,8 @@ export function Files({ store }: { store: ProjectStore }) {
 export function Outline({ store }: { store: ProjectStore }) {
   const items = store.outline
   const top = Math.min(...items.map(h => h.level))
-  const here = items.findLastIndex(h => h.path === store.current && h.line <= store.cursorLine)
+  const { line } = useStore(store.cursor)
+  const here = items.findLastIndex(h => h.path === store.current && h.line <= line)
   return (
     <section className="block outline">
       <header><h2>Outline</h2></header>

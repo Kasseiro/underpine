@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { balanced, findDuplicates, formatEntry, parseBib, plain, putEntry, removeEntry, shortAuthors, suggestKey } from '../shared/bibtex.ts'
+import { balanced, familyNames, findDuplicates, formatEntry, parseBib, parseStrings, plain, putEntry, removeEntry, shortAuthors, suggestKey } from '../shared/bibtex.ts'
 
 const sample = `% my library
 @string{cj = "The Computer Journal"}
@@ -54,6 +54,19 @@ describe('bibtex', () => {
     expect(findDuplicates(entries).map(g => g.map(e => e.key))).toEqual([['a', 'b', 'c']])
   })
   it('spots unbalanced values', () => {
-    expect([balanced('a {b}'), balanced('a {b'), balanced('a} {b'), balanced('\\{'), balanced('x\\')]).toEqual([true, false, false, true, false])
+    expect([balanced('a {b}'), balanced('a {b'), balanced('a} {b'), balanced('\\{'), balanced('x\\')]).toEqual([true, false, false, false, true])
+  })
+  it('reads keys with parentheses and keeps comments inside an entry', () => {
+    const text = '@article{S0140-6736(20)30183-5,\n  % check this\n  title = {A},\n  file = {C:\\dir\\},\n}'
+    const [e] = parseBib(text)
+    expect(e).toMatchObject({ key: 'S0140-6736(20)30183-5', fields: { title: 'A', file: 'C:\\dir\\' }, comments: ['% check this'] })
+    expect(parseBib(putEntry(text, e, e))[0].comments).toEqual(['% check this'])
+  })
+  it('keeps groups together in names and compares authors of equal titles', () => {
+    expect(familyNames('{Ministry of Health and Welfare} and Doe, J.')).toEqual(['Ministry of Health and Welfare', 'Doe'])
+    expect(findDuplicates(parseBib('@misc{a,title={Introduction},author={A, X},year=1}@misc{b,title={Introduction},author={B, X},year=1}'))).toEqual([])
+  })
+  it('finds string definitions', () => {
+    expect([...parseStrings(sample)]).toEqual([['cj', '@string{cj = "The Computer Journal"}']])
   })
 })

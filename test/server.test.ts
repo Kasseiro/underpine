@@ -1,30 +1,39 @@
-import { existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../server/app.ts'
 import { clean, identify } from '../server/lookup.ts'
 
-const app = await createApp()
+const key = 'k'.repeat(43)
+const app = await createApp({ key })
 const dir = join(process.env.UNDERPINE_PROJECTS!, 'Paper')
-const call = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object, headers = {}) =>
-  app.inject({ method, url, payload, headers: { host: 'localhost:4747', ...headers } })
+const call = (method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, payload?: object, headers = {}) =>
+  app.inject({ method, url, payload, headers: { host: 'localhost:4747', cookie: `underpine=${key}`, ...headers } })
+const openPaper = async (known = {}) => (await call('POST', '/api/projects/Paper/open', { known })).json()
 
 beforeAll(async () => { expect((await call('POST', '/api/projects', { name: 'Paper', template: 'Article' })).statusCode).toBe(200) })
 afterAll(() => app.close())
 
 describe('who may talk to the server', () => {
-  it.each([[{ host: 'evil.example' }], [{ origin: 'https://evil.example' }], [{ origin: 'null' }], [{ 'sec-fetch-site': 'cross-site' }], [{ host: 'localhost.evil.example' }]])('refuses %o', async headers => {
+  it.each([[{ host: 'evil.example' }], [{ origin: 'https://evil.example' }], [{ origin: 'null' }], [{ origin: 'http://localhost:3000' }], [{ 'sec-fetch-site': 'cross-site' }], [{ host: 'localhost.evil.example' }]])('refuses %o', async headers => {
     expect((await call('GET', '/api/projects', undefined, headers)).statusCode).toBe(403)
   })
+  it('needs the key, which the link from the terminal hands to the browser', async () => {
+    for (const cookie of ['', 'underpine=wrong', `other=${key}`]) expect((await call('GET', '/api/projects', undefined, { cookie })).statusCode).toBe(401)
+    expect((await call('GET', '/enter?key=wrong', undefined, { cookie: '' })).statusCode).toBe(401)
+    const r = await call('GET', `/enter?key=${key}`, undefined, { cookie: '' })
+    expect(r.headers['set-cookie']).toMatch(/HttpOnly; SameSite=Strict/)
+    expect((await call('GET', '/api/projects', undefined, { cookie: String(r.headers['set-cookie']).split(';')[0] })).statusCode).toBe(200)
+  })
   it('refuses form posts', async () => {
-    const r = await app.inject({ method: 'POST', url: '/api/projects', payload: '{"name":"x"}', headers: { host: 'localhost', 'content-type': 'text/plain' } })
+    const r = await app.inject({ method: 'POST', url: '/api/projects', payload: '{"name":"x"}', headers: { host: 'localhost', cookie: `underpine=${key}`, 'content-type': 'text/plain' } })
     expect(r.statusCode).toBe(415)
   })
 })
 
 describe('files', () => {
   it('opens a project', async () => {
-    const p = (await call('GET', '/api/projects/Paper')).json()
+    const p = await openPaper()
     expect(p.config).toEqual({ mainFile: 'main.tex', engine: 'pdflatex' })
     expect(Object.keys(p.sources)).toEqual(expect.arrayContaining(['main.tex', 'references.bib']))
   })
@@ -34,11 +43,11 @@ describe('files', () => {
       expect((await call('POST', '/api/projects/Paper/files', { path, kind: 'file' })).statusCode, path).toBe(400)
     }
     expect((await call('GET', '/api/projects/Paper/raw?path=out/passwd')).statusCode).toBe(400)
-    expect((await call('GET', '/api/projects/..%2F..')).statusCode).toBe(400)
+    expect((await call('POST', '/api/projects/..%2F../open', { known: {} })).statusCode).toBe(400)
   })
   it('does not overwrite a file another program changed', async () => {
     await call('POST', '/api/projects/Paper/files', { path: 'a/n.tex', kind: 'file' })
-    const { version } = (await call('GET', '/api/projects/Paper')).json().sources['a/n.tex']
+    const { version } = (await openPaper()).sources['a/n.tex']
     const save = (content: string, base: string) => call('PUT', '/api/projects/Paper/source', { path: 'a/n.tex', content, base })
     const next = (await save('one', version)).json().version
     writeFileSync(join(dir, 'a/n.tex'), 'theirs')
@@ -47,7 +56,54 @@ describe('files', () => {
   })
   it('will not open text it would damage', async () => {
     writeFileSync(join(dir, 'latin.tex'), Buffer.from([0x61, 0xe4, 0x62]))
-    expect((await call('GET', '/api/projects/Paper')).json().sources['latin.tex']).toBeUndefined()
+    expect((await openPaper()).sources['latin.tex']).toBeUndefined()
+  })
+  it('lets only one of two simultaneous changes win', async () => {
+    for (const path of ['c1.tex', 'c2.tex']) await call('POST', '/api/projects/Paper/files', { path, kind: 'file' })
+    const base = (await openPaper()).sources['c1.tex'].version
+    const saves = await Promise.all(['one', 'two'].map(content => call('PUT', '/api/projects/Paper/source', { path: 'c1.tex', content, base })))
+    expect(saves.map(r => r.statusCode).sort()).toEqual([200, 409])
+    const moves = await Promise.all(['c1.tex', 'c2.tex'].map(from => call('POST', '/api/projects/Paper/move', { from, to: 'c3.tex' })))
+    expect(moves.map(r => r.statusCode).sort()).toEqual([200, 409])
+  })
+  it('sends only what changed', async () => {
+    const all = await openPaper()
+    const known = Object.fromEntries(Object.entries<{ version: string }>(all.sources).map(([p, s]) => [p, s.version]))
+    writeFileSync(join(dir, 'references.bib'), '% new')
+    const next = await openPaper(known)
+    expect(Object.keys(next.sources)).toEqual(['references.bib'])
+    expect(next.unchanged).toContain('main.tex')
+  })
+  it('does not follow links in its own folder and survives a damaged config', async () => {
+    const other = join(process.env.UNDERPINE_TEST_HOME!, 'other')
+    mkdirSync(other)
+    await call('POST', '/api/projects', { name: 'Linked', template: 'Blank' })
+    const linked = join(process.env.UNDERPINE_PROJECTS!, 'Linked')
+    symlinkSync(other, join(linked, '.underpine'))
+    expect((await call('PUT', '/api/projects/Linked/config', { mainFile: 'main.tex', engine: 'xelatex' })).statusCode).toBe(400)
+    expect((await call('POST', '/api/projects/Linked/trash', { path: 'main.tex' })).statusCode).toBe(400)
+    expect(readdirSync(other)).toEqual([])
+    unlinkSync(join(linked, '.underpine'))
+    mkdirSync(join(linked, '.underpine'))
+    writeFileSync(join(linked, '.underpine/project.json'), '<<<<<<< HEAD')
+    expect((await call('POST', '/api/projects/Linked/open', { known: {} })).json().config).toEqual({ mainFile: 'main.tex', engine: 'pdflatex' })
+  })
+  it('does not pass trust on to another folder with the same name', async () => {
+    const make = () => call('POST', '/api/projects', { name: 'Trusted', template: 'Blank' })
+    const trusted = async () => (await call('POST', '/api/projects/Trusted/open', { known: {} })).json().trusted
+    await make()
+    await call('PUT', '/api/projects/Trusted/trust', { trusted: true })
+    expect(await trusted()).toBe(true)
+    const at = join(process.env.UNDERPINE_PROJECTS!, 'Trusted')
+    renameSync(at, at + ' old')
+    await make()
+    expect(await trusted()).toBe(false)
+  })
+  it('merges settings and ignores unknown ones', async () => {
+    await Promise.all([call('PATCH', '/api/settings', { fontSize: 18 }), call('PATCH', '/api/settings', { lineHeight: 1.9, trusted: ['x'] })])
+    const now = (await call('GET', '/api/settings')).json()
+    expect(now).toMatchObject({ fontSize: 18, lineHeight: 1.9 })
+    expect(now.trusted).toBeUndefined()
   })
   it('moves deleted files to the trash and never replaces a file', async () => {
     await call('POST', '/api/projects/Paper/files', { path: 'b.tex', kind: 'file' })
@@ -71,4 +127,11 @@ it('recognises identifiers', () => {
 it('makes registry data safe for LaTeX', () => {
   expect(clean({ type: 'a', key: 'k', fields: { title: 'A &amp; <i>B</i> 5% \\& C', url: 'https://x.y/a%20b' } }).fields)
     .toEqual({ title: 'A \\& B 5\\% \\& C', url: 'https://x.y/a%20b' })
+})
+it('refuses active code and broken braces from a registry', () => {
+  for (const title of ['\\immediate\\write18{id}', 'A {<b }> c', '\\input{x}', '^^5cinput x']) expect(() => clean({ type: 'a', key: 'k', fields: { title } }), title).toThrow()
+  expect(clean({ type: 'a', key: 'k', fields: { title: 'The $\\alpha$ of G{\\"o}del', pages: '1–2' } }).fields).toEqual({ title: 'The $\\alpha$ of G{\\"o}del', pages: '1--2' })
+  const began = Date.now()
+  clean({ type: 'a', key: 'k', fields: { title: '<a'.repeat(80_000) } })
+  expect(Date.now() - began).toBeLessThan(500)
 })

@@ -2,7 +2,7 @@ import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import '@fontsource-variable/jetbrains-mono'
 import { X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Status } from '../shared/types.ts'
 import { api } from './api.ts'
@@ -26,6 +26,12 @@ function App({ status }: { status: Status }) {
     systemDark.addEventListener('change', scheme)
     return () => { window.removeEventListener('hashchange', go); systemDark.removeEventListener('change', scheme) }
   }, [])
+  const tray = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // Showing it again puts it above any dialog that opened in the meantime.
+    tray.current!.hidePopover()
+    if (list.length) tray.current!.showPopover()
+  }, [list])
   const dark = prefs.appearance === 'dark' || (prefs.appearance === 'system' && system)
   useEffect(() => {
     const { dataset, style } = document.documentElement
@@ -37,7 +43,7 @@ function App({ status }: { status: Status }) {
   }, [dark, prefs])
   return <>
     {name ? <Workspace key={name} name={name} status={status} dark={dark} /> : <Home status={status} />}
-    <div className="notices" aria-live="polite">{list.map(n => <div key={n.id} className={n.error ? 'notice error' : 'notice'}><span>{n.text}</span><button className="icon" aria-label="Dismiss" onClick={() => notices.close(n.id)}><X size={14} /></button></div>)}</div>
+    <div className="notices" ref={tray} popover="manual" aria-live="polite">{list.map(n => <div key={n.id} className={n.error ? 'notice error' : 'notice'}><span>{n.text}</span><button className="icon" aria-label="Dismiss" onClick={() => notices.close(n.id)}><X size={14} /></button></div>)}</div>
   </>
 }
 

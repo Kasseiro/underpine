@@ -1,4 +1,4 @@
-import type { CompileResult, FileEntry, PdfBox, ProjectConfig, ProjectInfo, Settings, Source, Status } from '../shared/types.ts'
+import type { CompileResult, OpenedProject, PdfBox, ProjectConfig, ProjectInfo, Settings, Status } from '../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -25,12 +25,10 @@ async function request<T>(method: string, url: string, data?: unknown): Promise<
   return result as T
 }
 
-export interface OpenedProject { files: FileEntry[]; sources: Record<string, Source>; config: ProjectConfig; pdfVersion: string | null }
-
 export const api = {
   status: () => request<Status>('GET', '/api/status'),
   settings: () => request<Settings>('GET', '/api/settings'),
-  saveSettings: (s: Settings) => request<Settings>('PUT', '/api/settings', s),
+  saveSettings: (change: Partial<Settings>) => request<Settings>('PATCH', '/api/settings', change),
   lookup: (id: string) => request<{ bibtex: string }>('POST', '/api/lookup', { id }),
   projects: () => request<ProjectInfo[]>('GET', '/api/projects'),
   createProject: (name: string, template: string) => request<{ name: string }>('POST', '/api/projects', { name, template }),
@@ -39,14 +37,16 @@ export const api = {
 export function projectApi(name: string) {
   const at = `/api/projects/${encodeURIComponent(name)}`
   return {
-    open: () => request<OpenedProject>('GET', at),
+    /** `known` maps the files the browser has to their versions, so only changes are sent back. */
+    open: (known: Record<string, string>) => request<OpenedProject>('POST', `${at}/open`, { known }),
+    trust: (trusted: boolean) => request('PUT', `${at}/trust`, { trusted }),
     saveConfig: (c: ProjectConfig) => request<ProjectConfig>('PUT', `${at}/config`, c),
     save: (path: string, content: string, base: string) => request<{ version: string }>('PUT', `${at}/source`, { path, content, base }),
     create: (path: string, kind: 'file' | 'folder') => request('POST', `${at}/files`, { path, kind }),
     upload: (path: string, file: File) => request('POST', `${at}/upload?path=${encodeURIComponent(path)}`, new Blob([file])),
     move: (from: string, to: string) => request('POST', `${at}/move`, { from, to }),
     trash: (path: string) => request('POST', `${at}/trash`, { path }),
-    compile: () => request<CompileResult>('POST', `${at}/compile`),
+    compile: (chapter: string | null) => request<CompileResult>('POST', `${at}/compile`, { chapter }),
     stop: () => request('POST', `${at}/stop`),
     toPdf: (path: string, line: number) => request<{ box: PdfBox | null }>('GET', `${at}/to-pdf?path=${encodeURIComponent(path)}&line=${line}`),
     toSource: (page: number, x: number, y: number) => request<{ place: { path: string; line: number } | null }>('GET', `${at}/to-source?page=${page}&x=${x}&y=${y}`),
