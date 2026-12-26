@@ -19,7 +19,7 @@ async function request<T>(method: string, url: string, data?: unknown): Promise<
       body: data === undefined ? undefined : binary ? data : JSON.stringify(data),
     })
   } catch {
-    throw new ApiError(0, 'Underpine is not running. Start it again in the terminal.')
+    throw new ApiError(0, 'Underpine is not running. Start it again.')
   }
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new ApiError(response.status, result.message ?? `The request failed (${response.status}).`)
@@ -60,6 +60,7 @@ export function listen(url: string, onEvent: (data: string) => void, onReconnect
 }
 
 export const api = {
+  quit: () => request<object>('POST', '/api/quit'),
   status: () => request<Status>('GET', '/api/status'),
   settings: () => request<Settings>('GET', '/api/settings'),
   saveSettings: (change: Partial<Settings>) => request<Settings>('PATCH', '/api/settings', change),

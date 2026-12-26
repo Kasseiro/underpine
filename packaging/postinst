@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# Only systems this new have the rule, and older ones could not read it.
+if [ "$1" = configure ] && [ -e /etc/apparmor.d/abi/4.0 ]; then
+  cp /usr/share/underpine/apparmor /etc/apparmor.d/underpine
+  if command -v apparmor_parser >/dev/null; then apparmor_parser -r -T -W /etc/apparmor.d/underpine || true; fi
+fi

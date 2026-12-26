@@ -40,6 +40,14 @@ describe('who may talk to the server', () => {
     }
     expect((await call('GET', '/%61pi/projects')).statusCode).toBe(200)
   })
+  it('gives a pass for the key, which works once', async () => {
+    expect((await call('POST', '/api/pass', undefined, { 'x-underpine-key': 'wrong' })).statusCode).toBe(401)
+    const { pass } = (await call('POST', '/api/pass')).json()
+    const use = (headers = {}) => call('POST', '/pass', { pass }, { 'x-underpine-key': '', ...headers })
+    expect((await use({ origin: 'https://evil.example' })).statusCode).toBe(403)
+    expect((await use()).json()).toEqual({ key })
+    expect((await use()).statusCode).toBe(401)
+  })
   it('lets the page load nothing from elsewhere, and pictures nothing at all', async () => {
     expect((await call('GET', '/api/projects')).headers['content-security-policy']).toContain("script-src 'self' 'wasm-unsafe-eval';")
     expect((await call('GET', '/api/projects/Paper/raw?path=main.tex')).headers['content-security-policy']).toMatch(/^sandbox;/)

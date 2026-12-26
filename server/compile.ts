@@ -8,7 +8,7 @@ import { parseBibLog, parseLog } from '../shared/log.ts'
 import { isTextFile, type CompileResult, type FileEntry, type Issue, type PdfBox, type ProjectConfig, type Status } from '../shared/types.ts'
 import { folders, HttpError, inside, inTurn, listFiles, readConfig, replace, windows } from './files.ts'
 import { fastStart, stopTrials, tryPreamble } from './preamble.ts'
-import { biberIsSafe, confined, findProgram, limits, sandboxWorks } from './sandbox.ts'
+import { biberIsSafe, confined, findProgram, findTeX, limits, sandboxWorks } from './sandbox.ts'
 
 const run = promisify(execFile)
 const timeLimit = 5 * 60_000
@@ -43,6 +43,7 @@ export const pdfPath = (root: string, main: string) => join(buildFolder(root, ma
 export const passDone = new EventEmitter<Record<string, [version: string | null, errors?: Issue[]]>>()
 
 export async function findTools(): Promise<Status['tools']> {
+  await findTeX()
   const names = ['latexmk', 'pdflatex', 'xelatex', 'lualatex', 'biber', 'synctex'] as const
   const found = await Promise.all(names.map(findProgram))
   return Object.fromEntries(names.map((n, i) => [n, !!found[i]])) as Status['tools']
@@ -72,7 +73,7 @@ async function stopRunning(root: string) {
   job.stopped = true
   // latexmk starts other programs, so the whole group has to go.
   const end = (signal: 'SIGTERM' | 'SIGKILL') => {
-    if (windows) execFile('taskkill', ['/pid', String(job.child.pid), '/t', '/f'], () => {})
+    if (windows) execFile('taskkill', ['/pid', String(job.child.pid), '/t', '/f'], { windowsHide: true }, () => {})
     else try { process.kill(-job.child.pid!, signal) } catch { /* already finished */ }
   }
   end('SIGTERM')
@@ -367,7 +368,7 @@ async function runLatexmk(root: string, config: ProjectConfig, trusted: boolean,
 /** Asks SyncTeX. Its data comes from the document, so it is read in the sandbox and within limits. */
 async function askSyncTeX(root: string, main: string, args: string[]): Promise<string> {
   const { file, args: all, env } = await confined([...await limits(), 'synctex', ...args], { root, cache: join(buildFolder(root, main), 'texmf-var'), writable: [], readonly: [dirname(pdfPath(root, main))] })
-  return run(file, all, { env, encoding: 'buffer', timeout: 10_000, killSignal: 'SIGKILL' }).then(r => decode(r.stdout), () => '')
+  return run(file, all, { env, encoding: 'buffer', windowsHide: true, timeout: 10_000, killSignal: 'SIGKILL' }).then(r => decode(r.stdout), () => '')
 }
 
 export async function sourceToPdf(root: string, main: string, path: string, line: number): Promise<PdfBox | null> {

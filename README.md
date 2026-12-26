@@ -8,33 +8,44 @@ folders on disk.
 
 > **Status:** early. It works, but expect rough edges.
 
-## Getting started
+## Install
 
-You need [Node.js](https://nodejs.org) 24 or newer, and
-[TeX Live](https://tug.org/texlive/) to make PDFs. On Ubuntu or Debian:
+Get the newest version from the
+[releases page](https://github.com/Kasseiro/underpine/releases/latest).
 
-```sh
-sudo apt install texlive-latex-extra texlive-science texlive-publishers \
-  texlive-bibtex-extra texlive-xetex texlive-luatex latexmk biber bubblewrap
-```
-
-On Windows, install [Node.js](https://nodejs.org), [Git](https://git-scm.com) and
-[TeX Live for Windows](https://tug.org/texlive/windows.html), and use the Command
-Prompt for the steps below. The full TeX Live takes a while to install and has
-everything the templates need.
-
-Then:
+**Ubuntu, Debian and Linux Mint:** download the file ending in `.deb` and install it
+from the folder it is in:
 
 ```sh
-git clone https://github.com/Kasseiro/underpine.git
-cd underpine
-npm install
-npm start
+sudo apt install ./underpine_*_amd64.deb
 ```
 
-Open the link it prints. It holds a private key, and there is a new one each time
-you start Underpine. Projects are kept in `~/Underpine`. To open
-existing work, copy its folder there.
+This also installs [TeX Live](https://tug.org/texlive/), which makes the PDFs and is a
+large download, unless you have it already.
+
+**Windows 10 and 11:** run the file ending in `-setup.exe`. It needs no administrator.
+Windows may say that it does not know the publisher, because the installer is not
+signed: choose "More info" and then "Run anyway". To make PDFs, also install
+[TeX Live for Windows](https://tug.org/texlive/windows.html). The full version takes a
+while and has everything the templates need.
+
+**Other kinds of Linux:** unpack the file ending in `.tar.xz` and run `underpine` in it.
+Install TeX Live with latexmk and Biber, and bubblewrap for the sandbox, from your
+distribution.
+
+**macOS:** there is no download yet, and Underpine has not been tried there. You can
+[run it from the code](#development).
+
+## Start and quit
+
+Open Underpine from the menu, or type `underpine` in a terminal on Linux. It opens in
+your browser. It keeps running when you close the tab, and the same icon opens it
+again. To end it, use the button at the top right of the home page.
+
+Your projects are ordinary folders in `Underpine` in your home folder. To open existing
+work, copy its folder there. Removing or updating Underpine leaves them alone.
+
+To update, install the newer version over the old one.
 
 A short tour starts the first time and shows what is where. You can take it again
 from the home page or from Settings.
@@ -131,6 +142,8 @@ if you trust every file in the project.
 
 Deleted files go to `.underpine/trash` inside the project.
 
+If Underpine does not start, `underpine.log` in the folder for build files may say why.
+
 ## Settings by environment variable
 
 | Variable | Default | Purpose |
@@ -142,7 +155,14 @@ Deleted files go to `.underpine/trash` inside the project.
 
 ## Development
 
+You need [Node.js](https://nodejs.org) 24 or newer, [Git](https://git-scm.com), and TeX
+Live to make PDFs.
+
 ```sh
+git clone https://github.com/Kasseiro/underpine.git
+cd underpine
+npm install
+npm start          # builds it and prints a link to open
 npm run dev        # http://127.0.0.1:5173, reloads as you edit
 npm test           # compile tests are skipped without TeX Live
 npm run typecheck
@@ -155,6 +175,16 @@ The built-in templates are in `templates/`, with their descriptions in
 
 The LaTeX guide is plain data in `shared/guide`. To add a page, add an object to one
 of its lists; the tests compile every example with only the packages it names.
+
+### Making a release
+
+`npm run package` makes the downloads for the system it runs on, in `release/`. On
+Windows it needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6. The downloads
+include the Node.js that runs the command.
+
+To publish a version, change it with `npm version`, which also makes a tag, and push
+both with `git push --follow-tags`. GitHub then builds the downloads, installs them on
+clean machines, tries them, and puts them on the releases page only if all of that works.
 
 ## Licence
 

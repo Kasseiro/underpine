@@ -1,4 +1,4 @@
-import { Settings as Gear } from 'lucide-react'
+import { Power, Settings as Gear } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ProjectInfo, Status } from '../shared/types.ts'
 import { api } from './api.ts'
@@ -25,7 +25,7 @@ export function SetupNotice({ status }: { status: Status }) {
   }
   return (
     <div className="banner" role="status">
-      {onWindows ? <p>You can write now, but making PDFs needs TeX Live, which was not found. Install it from <a href="https://tug.org/texlive/windows.html" target="_blank" rel="noreferrer">tug.org/texlive</a>, and then start Underpine again from a new window.</p> : <>
+      {onWindows ? <p>You can write now, but making PDFs needs TeX Live, which was not found. Install it from <a href="https://tug.org/texlive/windows.html" target="_blank" rel="noreferrer">tug.org/texlive</a>, and then reload this page.</p> : <>
       <p>You can write now, but making PDFs needs TeX Live, which is not installed. On Ubuntu or Debian, run this and then reload the page:</p>
       <code>sudo apt install texlive-latex-extra texlive-science texlive-publishers texlive-bibtex-extra texlive-xetex texlive-luatex latexmk biber bubblewrap</code></>}
     </div>
@@ -38,12 +38,15 @@ export function Home({ status }: { status: Status }) {
   const [template, setTemplate] = useState((status.templates.find(t => t.name === 'Article') ?? status.templates[0]).name)
   const [error, setError] = useState('')
   const [showSettings, setShowSettings] = useState(false)
+  const [hasQuit, setHasQuit] = useState(false)
   useEffect(() => { document.title = 'Underpine'; api.projects().then(setProjects, e => setError(e.message)) }, [])
   useEffect(() => tour.arrive('home'), [])
 
+  if (hasQuit) return <div className="home"><main><section><h2>Underpine has quit</h2><p>Your work is saved. You can close this tab.</p></section></main></div>
+
   return (
     <div className="home">
-      <header><h1><Logo height={34} /> Underpine</h1><span className="space" /><button className="button quiet" onClick={() => tour.start()}>Take the tour</button><ClaudeCode status={status} /><button className="icon" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Gear size={16} /></button></header>
+      <header><h1><Logo height={34} /> Underpine</h1><span className="space" /><button className="button quiet" onClick={() => tour.start()}>Take the tour</button><ClaudeCode status={status} /><button className="icon" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Gear size={16} /></button><button className="icon" aria-label="Quit Underpine" title="Quit Underpine" onClick={() => api.quit().then(() => setHasQuit(true), e => setError(e.message))}><Power size={16} /></button></header>
       <SetupNotice status={status} />
       <main>
         <section>
@@ -52,6 +55,7 @@ export function Home({ status }: { status: Status }) {
             ? <ul className="projects">{projects.map(p => <li key={p.name}><a href={`#/${encodeURIComponent(p.name)}`}><span className="name">{p.name}</span><span className="note">{when(p.modified)}</span></a></li>)}</ul>
             : <p className="note">No projects yet. Create one to start writing.</p>)}
           <p className="note">Projects are folders in {status.projectsFolder}. To open existing work, copy its folder there.</p>
+          {status.version && <p className="note">Underpine {status.version}</p>}
         </section>
         <form className="create" onSubmit={async e => {
           e.preventDefault()

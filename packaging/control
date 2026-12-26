@@ -1,0 +1,14 @@
+Package: underpine
+Version: $VERSION
+Architecture: $ARCH
+Installed-Size: $SIZE
+Section: tex
+Priority: optional
+Maintainer: Underpine <https://github.com/Kasseiro/underpine/issues>
+Homepage: https://github.com/Kasseiro/underpine
+Depends: libc6 (>= 2.28), libstdc++6, xdg-utils, bubblewrap, latexmk, biber, texlive-latex-extra, texlive-science, texlive-publishers, texlive-bibtex-extra, texlive-xetex, texlive-luatex
+Recommends: ghostscript
+Description: LaTeX editor for academic writing
+ Source on one side, the compiled PDF on the other, and good tools for
+ handling references. It runs entirely on your own computer and opens in
+ your browser. Projects are ordinary folders.

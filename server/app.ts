@@ -3,14 +3,15 @@ import { watch } from 'chokidar'
 import Fastify from 'fastify'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { extname, join, relative } from 'node:path'
 import type { Issue, OpenedProject, OpenView, ProjectConfig, ProjectEvent, Settings, Status } from '../shared/types.ts'
 import { compile, findTools, forget, passDone, pdfIsChapter, pdfPath, pdfToSource, pdfVersion, sourceToPdf, stopAfterPass, stopAll, stopCompile } from './compile.ts'
 import { epsToPdf } from './eps.ts'
 import * as files from './files.ts'
 import { HttpError } from './files.ts'
-import { sameKey } from './key.ts'
+import { newPass, sameKey, usePass } from './key.ts'
 import { lookup } from './lookup.ts'
+import { version } from './running.ts'
 import { sandboxWorks } from './sandbox.ts'
 
 const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
@@ -23,11 +24,11 @@ const query = (...names: string[]) => ({ schema: { querystring: { type: 'object'
 
 /** For pasting into a terminal: a Unix shell, or PowerShell, which also reads curly quotes as quotes. */
 const quoted = (s: string) => (/^[\w./-]+$/.test(s) ? s : `'${files.windows ? s.replace(/['‘’‚‛]/g, '$&$&') : s.replaceAll("'", `'\\''`)}'`)
-const claudeCommand = `claude mcp add --scope user underpine -- ${quoted(process.execPath)} ${quoted(join(import.meta.dirname, 'mcp.ts'))}`
+const claudeCommand = `claude mcp add --scope user underpine -- ${quoted(process.execPath)} ${quoted(join(import.meta.dirname, `mcp${extname(import.meta.filename)}`))}`
 
 type P = { Params: { name: string } }
 
-export async function createApp({ key, webFolder }: { key: string; webFolder?: string }) {
+export async function createApp({ key, webFolder, quit }: { key: string; webFolder?: string; quit?: () => void }) {
   const app = Fastify({ bodyLimit: 64 * 1024 * 1024 })
   const root = (r: { params: unknown }) => files.projectRoot((r.params as { name: string }).name)
 
@@ -41,7 +42,7 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
     // Being on this computer is not enough: other accounts can reach the port too. The matched route
     // decides, not the text of the address, which can spell the same route in many ways.
     if (request.routeOptions.url?.startsWith('/api/') && !sameKey(String(request.headers['x-underpine-key'] ?? ''), key)) {
-      throw new HttpError(401, 'Open Underpine with the link shown in the terminal where it was started.')
+      throw new HttpError(401, 'Underpine has been started again since this page was opened. Open it from its icon, or with the new link in the terminal.')
     }
   })
   app.addHook('onSend', async (_, reply) => {
@@ -57,8 +58,17 @@ export async function createApp({ key, webFolder }: { key: string; webFolder?: s
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_, data, done) => done(null, data))
 
   app.get('/api/status', async (): Promise<Status> => ({
-    tools: await findTools(), sandbox: await sandboxWorks(), projectsFolder: files.folders.projects, templates: await files.listTemplates(), claudeCommand,
+    tools: await findTools(), sandbox: await sandboxWorks(), projectsFolder: files.folders.projects, templates: await files.listTemplates(), claudeCommand, version,
   }))
+  app.post('/api/pass', async () => ({ pass: newPass() }))
+  app.post<{ Body: { pass: string } }>('/pass', body({ pass: string }), async r => {
+    if (!usePass(r.body.pass)) throw new HttpError(401, 'This link has been used already. Open Underpine from its icon again.')
+    return { key }
+  })
+  app.post('/api/quit', async (_, reply) => {
+    reply.raw.once('finish', () => quit?.())
+    return {}
+  })
   app.get('/api/settings', files.readSettings)
   app.patch<{ Body: Partial<Settings> }>('/api/settings', { schema: { body: { type: 'object' } } }, r => files.changeSettings(r.body))
   app.post<{ Body: { id: string } }>('/api/lookup', body({ id: string }), async r => ({ bibtex: await lookup(r.body.id) }))

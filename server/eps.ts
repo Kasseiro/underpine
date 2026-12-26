@@ -20,7 +20,7 @@ async function convert(eps: Buffer): Promise<Buffer | null> {
     // EPS files are programs, so they get the same sandbox as documents. Even without one, Ghostscript lets
     // them use its folder for temporary files, which therefore has to be their own.
     const { file, args, env } = await confined([...await limits(), gs, '-q', '-dSAFER', '-dBATCH', '-dNOPAUSE', '-dEPSCrop', '-sDEVICE=pdfwrite', '-dCompatibilityLevel=1.5', '-sOutputFile=out.pdf', 'in.eps'], { root: folder, cache: join(folder, 'texmf-var'), writable: [folder] }, { TMPDIR: folder, TEMP: folder, TMP: folder })
-    await promisify(execFile)(file, args, { cwd: folder, env, timeout: 30_000, killSignal: 'SIGKILL' })
+    await promisify(execFile)(file, args, { cwd: folder, env, windowsHide: true, timeout: 30_000, killSignal: 'SIGKILL' })
     return await readFile(join(folder, 'out.pdf'))
   } catch {
     throw new HttpError(400, 'This EPS picture could not be read.')

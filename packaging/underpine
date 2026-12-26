@@ -1,0 +1,4 @@
+#!/bin/sh
+# Starts Underpine and opens it in the browser, or only opens it if it is running already.
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/node" "$here/app/server/index.js" --open "$@"

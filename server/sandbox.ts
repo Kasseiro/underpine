@@ -7,7 +7,7 @@
  */
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { access, constants, mkdir, realpath } from 'node:fs/promises'
+import { access, constants, mkdir, readdir, realpath } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -25,6 +25,20 @@ export async function findProgram(name: string): Promise<string | null> {
   return null
 }
 
+/** TeX Live adds itself to the path in ways that a program started from an icon, or before it was installed, does not see. */
+export async function findTeX() {
+  if (await findProgram('latexmk')) return
+  for (const base of windows ? ['C:\\texlive'] : ['/usr/local/texlive', join(homedir(), 'texlive')]) {
+    const years = (await readdir(base).catch(() => [])).filter(name => /^\d{4}$/.test(name)).sort().reverse()
+    for (const year of years) for (const kind of await readdir(join(base, year, 'bin')).catch(() => [])) {
+      const folder = join(base, year, 'bin', kind)
+      if (!await access(join(folder, windows ? 'latexmk.exe' : 'latexmk'), constants.X_OK).then(() => true, () => false)) continue
+      process.env.PATH = [process.env.PATH, folder].filter(Boolean).join(delimiter)
+      return
+    }
+  }
+}
+
 const isolate = ['--unshare-all', '--die-with-parent', '--new-session', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc']
 let probe: Promise<boolean> | undefined
 /** Some systems have bubblewrap but do not let ordinary users run it, so try it once. */
@@ -34,7 +48,7 @@ export const sandboxWorks = () => (probe ??= run('bwrap', [...isolate, 'true']).
 const biberFolder = join(folders.cache, 'biber')
 let biber: Promise<string> | undefined
 const biberVersion = () => (biber ??= mkdir(biberFolder, { recursive: true })
-  .then(() => run('biber', ['--version'], { env: { ...process.env, PAR_GLOBAL_TMPDIR: biberFolder } })).then(r => r.stdout, () => ''))
+  .then(() => run('biber', ['--version'], { env: { ...process.env, PAR_GLOBAL_TMPDIR: biberFolder }, windowsHide: true })).then(r => r.stdout, () => ''))
 
 /** Older versions of Biber run Perl code found in a document. 2.24 is known not to. */
 export async function biberIsSafe(): Promise<boolean> {
@@ -46,7 +60,7 @@ let trees: Promise<string[]> | undefined
 /** Where TeX and the user's fonts live, for when that is inside a folder the sandbox hides. */
 const readable = () => (trees ??= (async () => {
   const names = ['TEXMFROOT', 'TEXMFDIST', 'TEXMFLOCAL', 'TEXMFSYSVAR', 'TEXMFSYSCONFIG', 'TEXMFHOME', 'TEXMFCONFIG']
-  const found = await Promise.all(names.map(n => run('kpsewhich', [`-var-value=${n}`]).then(r => r.stdout.trim(), () => '')))
+  const found = await Promise.all(names.map(n => run('kpsewhich', [`-var-value=${n}`], { windowsHide: true }).then(r => r.stdout.trim(), () => '')))
   const latexmk = await findProgram('latexmk')
   const home = homedir()
   const paths = [...found, latexmk && join(await realpath(latexmk), '..'), latexmk && join(latexmk, '..'),

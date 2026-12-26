@@ -21,7 +21,7 @@ class RequestError extends Error {
 
 async function call<T>(method: string, url: string, data?: unknown): Promise<T> {
   const app = await findRunning()
-  const off = 'Underpine is not running. Ask the user to start it with “npm start” in its folder.'
+  const off = 'Underpine is not running. Ask the user to start it.'
   if (!app) throw new Error(off)
   const response = await fetch(`http://127.0.0.1:${app.port}${url}`, {
     method,

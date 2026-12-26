@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Underpine
+GenericName=LaTeX Editor
+Comment=Write academic documents with LaTeX
+Exec=/usr/bin/underpine
+Icon=underpine
+Terminal=false
+StartupNotify=false
+Categories=Office;WordProcessor;
+Keywords=latex;tex;pdf;thesis;paper;bibliography;

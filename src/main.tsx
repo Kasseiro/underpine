@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import type { Status } from '../shared/types.ts'
 import { api } from './api.ts'
 import { Home } from './Home.tsx'
+import { usePass } from './key.ts'
 import { notices, settings, useStore } from './store.ts'
 import './style.css'
 import { Tour, tour } from './Tour.tsx'
@@ -51,7 +52,7 @@ function App({ status }: { status: Status }) {
 }
 
 const root = createRoot(document.getElementById('root')!)
-Promise.all([api.status(), settings.load()]).then(
+usePass().then(() => Promise.all([api.status(), settings.load()])).then(
   ([status]) => root.render(<App status={status} />),
   e => root.render(<div className="home"><main><section><h2>Underpine could not start</h2><p>{e.message}</p></section></main></div>),
 )

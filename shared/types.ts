@@ -75,6 +75,8 @@ export interface Status {
   templates: Template[]
   /** Run once in a terminal, this connects Claude Code to the app. */
   claudeCommand: string
+  /** Only when it was installed, not when it runs from a copy of the code. */
+  version?: string
 }
 
 export interface PdfBox { page: number; x: number; y: number; width: number; height: number }
